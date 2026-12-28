@@ -1,0 +1,101 @@
+openapi: 3.1.0
+info:
+  title: FlagMe API
+  version: 0.1.0
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: /
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Zustand der Plattform
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: Alle Teile sind gesund.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '503':
+          description: Mindestens ein Teil ist nicht gesund; `data` nennt welcher.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+components:
+  parameters:
+    RequestId:
+      name: X-Request-ID
+      in: header
+      required: false
+      description: Eine gültige UUID wird übernommen, sonst vergibt die api eine neue.
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    Code:
+      type: string
+      description: Geschlossene Liste (AD-29).
+      enum:
+        - OK
+        - SERVICE_DEGRADED
+        - NOT_FOUND
+        - METHOD_NOT_ALLOWED
+        - INTERNAL_ERROR
+    Meta:
+      type: object
+      required: [timestamp, version]
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+          description: UTC, RFC 3339
+        version:
+          type: string
+    Envelope:
+      type: object
+      required: [id, status, code, title, detail, meta, data]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Gleich dem Antwort-Header X-Request-ID.
+        status:
+          type: integer
+          description: HTTP-Status
+        code:
+          $ref: '#/components/schemas/Code'
+        title:
+          type: string
+        detail:
+          type: string
+        meta:
+          $ref: '#/components/schemas/Meta'
+        data:
+          description: Nutzdaten oder null
+    ComponentHealth:
+      type: string
+      enum: [healthy, unhealthy, unknown]
+    Health:
+      type: object
+      required: [api, iam, db]
+      properties:
+        api:
+          $ref: '#/components/schemas/ComponentHealth'
+        iam:
+          $ref: '#/components/schemas/ComponentHealth'
+        db:
+          $ref: '#/components/schemas/ComponentHealth'
+    HealthResponse:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/Health'

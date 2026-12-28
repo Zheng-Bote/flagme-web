@@ -1,0 +1,46 @@
+{
+  "name": "flagme-web",
+  "version": "0.0.0",
+  "scripts": {
+    "ng": "ng",
+    "start": "ng serve",
+    "build": "ng build",
+    "watch": "ng build --watch --configuration development",
+    "test": "ng test",
+    "gen:api": "openapi-typescript contracts/api.yaml -o src/app/api/schema.ts"
+  },
+  "private": true,
+  "dependencies": {
+    "@angular/cdk": "22.3.5",
+    "@angular/common": "22.3.4",
+    "@angular/compiler": "22.3.4",
+    "@angular/core": "22.3.4",
+    "@angular/forms": "22.3.4",
+    "@angular/platform-browser": "22.3.4",
+    "@angular/router": "22.3.4",
+    "@spartan-ng/brain": "1.11.3",
+    "class-variance-authority": "0.7.1",
+    "cn": "0.5.2",
+    "rxjs": "7.8.2",
+    "tslib": "2.9.1"
+  },
+  "devDependencies": {
+    "@angular/build": "22.3.2",
+    "@angular/cli": "22.3.2",
+    "@angular/compiler-cli": "22.3.4",
+    "@tailwindcss/postcss": "4.3.5",
+    "jsdom": "31.3.0",
+    "openapi-typescript": "7.13.0",
+    "postcss": "8.5.35",
+    "prettier": "3.10.3",
+    "tailwindcss": "4.3.5",
+    "tw-animate-css": "1.5.0",
+    "typescript": "6.0.2",
+    "vitest": "5.1.2"
+  },
+  "overrides": {
+    "openapi-typescript": {
+      "typescript": "$typescript"
+    }
+  }
+}
