@@ -4,7 +4,7 @@
       <h1 hlmCardTitle class="text-2xl">FlagMe</h1>
       <p hlmCardDescription>Zustand der Plattform</p>
     </hlm-card-header>
-    <hlm-card-content>
+    <div hlmCardContent>
       <ul class="flex flex-col gap-3" aria-live="polite" aria-atomic="false">
         @for (row of rows(); track row.name) {
           <li class="flex items-center justify-between gap-4" [attr.data-component]="row.name">
@@ -13,6 +13,6 @@
           </li>
         }
       </ul>
-    </hlm-card-content>
+    </div>
   </hlm-card>
 </main>

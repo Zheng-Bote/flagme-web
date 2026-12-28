@@ -7,7 +7,7 @@ Teil von [FlagMe - The Geo Gallery](https://github.com/Zheng-Bote/flag-me_galler
 Voraussetzungen: Node.js und npm.
 
 ```bash
-npm install
+npm ci --ignore-scripts
 ```
 
 Entwicklungsserver starten (Host `localhost`, Port `4200`; `/api` und `/health` werden an `http://127.0.0.1:8080` weitergeleitet):

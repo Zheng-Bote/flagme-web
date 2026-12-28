@@ -4,93 +4,107 @@
  */
 
 export interface paths {
-    "/health": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Zustand der Plattform */
-        get: operations["getHealth"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+  '/health': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
+    /** Zustand der Plattform */
+    get: operations['getHealth'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
-    schemas: {
-        /** @description Geschlossene Liste (AD-29). */
-        Code: "OK" | "SERVICE_DEGRADED" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "INTERNAL_ERROR";
-        Meta: {
-            /** Format: date-time */
-            timestamp: string;
-            version: string;
-        };
-        Envelope: {
-            /** Format: uuid */
-            id: string;
-            status: number;
-            code: components["schemas"]["Code"];
-            title: string;
-            detail: string;
-            meta: components["schemas"]["Meta"];
-            data: unknown;
-        };
-        /** @enum {string} */
-        ComponentHealth: "healthy" | "unhealthy" | "unknown";
-        Health: {
-            api: components["schemas"]["ComponentHealth"];
-            iam: components["schemas"]["ComponentHealth"];
-            db: components["schemas"]["ComponentHealth"];
-        };
-        HealthResponse: components["schemas"]["Envelope"] & {
-            data: components["schemas"]["Health"];
-        };
+  schemas: {
+    /**
+     * @description Geschlossene Liste (AD-29).
+     * @enum {string}
+     */
+    Code: 'OK' | 'SERVICE_DEGRADED' | 'NOT_FOUND' | 'METHOD_NOT_ALLOWED' | 'INTERNAL_ERROR';
+    Meta: {
+      /**
+       * Format: date-time
+       * @description UTC, RFC 3339
+       */
+      timestamp: string;
+      version: string;
     };
-    responses: never;
-    parameters: never;
-    requestBodies: never;
-    headers: never;
-    pathItems: never;
+    Envelope: {
+      /**
+       * Format: uuid
+       * @description Gleich dem Antwort-Header X-Request-ID.
+       */
+      id: string;
+      /** @description HTTP-Status */
+      status: number;
+      code: components['schemas']['Code'];
+      title: string;
+      detail: string;
+      meta: components['schemas']['Meta'];
+      /** @description Nutzdaten oder null */
+      data: unknown;
+    };
+    /** @enum {string} */
+    ComponentHealth: 'healthy' | 'unhealthy' | 'unknown';
+    Health: {
+      api: components['schemas']['ComponentHealth'];
+      iam: components['schemas']['ComponentHealth'];
+      db: components['schemas']['ComponentHealth'];
+    };
+    HealthResponse: components['schemas']['Envelope'] & {
+      data?: components['schemas']['Health'];
+    };
+  };
+  responses: never;
+  parameters: {
+    /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
+    RequestId: string;
+  };
+  requestBodies: never;
+  headers: never;
+  pathItems: never;
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    getHealth: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
-                "X-Request-ID"?: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Alle Teile sind gesund. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HealthResponse"];
-                };
-            };
-            /** @description Mindestens ein Teil ist nicht gesund; `data` nennt welcher. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HealthResponse"];
-                };
-            };
-        };
+  getHealth: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
+        'X-Request-ID'?: components['parameters']['RequestId'];
+      };
+      path?: never;
+      cookie?: never;
     };
+    requestBody?: never;
+    responses: {
+      /** @description Alle Teile sind gesund. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HealthResponse'];
+        };
+      };
+      /** @description Mindestens ein Teil ist nicht gesund; `data` nennt welcher. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HealthResponse'];
+        };
+      };
+    };
+  };
 }

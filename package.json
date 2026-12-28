@@ -28,7 +28,6 @@
     "@angular/build": "22.3.2",
     "@angular/cli": "22.3.2",
     "@angular/compiler-cli": "22.3.4",
-    "@spartan-ng/cli": "1.11.3",
     "@tailwindcss/postcss": "4.3.5",
     "jsdom": "31.3.0",
     "openapi-typescript": "7.13.0",
@@ -38,5 +37,10 @@
     "tw-animate-css": "1.5.0",
     "typescript": "6.0.2",
     "vitest": "5.1.2"
+  },
+  "overrides": {
+    "openapi-typescript": {
+      "typescript": "$typescript"
+    }
   }
 }
