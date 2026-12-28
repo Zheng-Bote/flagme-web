@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FlagMe API
-  version: 0.1.0
+  version: 0.2.0
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -28,7 +28,238 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HealthResponse'
+  /api/v1/setup/start:
+    post:
+      operationId: startSetup
+      summary: Passkey-Einrichtung mit Einmal-Link beginnen
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetupStartRequest'
+      responses:
+        '200':
+          description: Optionen für `navigator.credentials.create`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CeremonyResponse'
+        '400':
+          description: '`INVALID_REQUEST`, Anfrage unlesbar'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '410':
+          description: '`SETUP_LINK_INVALID`, Link unbekannt, abgelaufen, ersetzt oder benutzt'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '500':
+          description: '`INTERNAL_ERROR`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '503':
+          description: '`SERVICE_UNAVAILABLE`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+  /api/v1/setup/finish:
+    post:
+      operationId: finishSetup
+      summary: Passkey speichern und anmelden
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CeremonyFinishRequest'
+      responses:
+        '200':
+          description: Eingerichtet und angemeldet
+          headers:
+            Set-Cookie:
+              description: Session-Cookie `__Host-flagme_session`
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeResponse'
+        '400':
+          description: '`INVALID_REQUEST` oder `SETUP_FAILED`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '500':
+          description: '`INTERNAL_ERROR`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '503':
+          description: '`SERVICE_UNAVAILABLE`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+  /api/v1/login/start:
+    post:
+      operationId: startLogin
+      summary: Anmeldung ohne Benutzername beginnen
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: Optionen für `navigator.credentials.get`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CeremonyResponse'
+        '500':
+          description: '`INTERNAL_ERROR`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '503':
+          description: '`SERVICE_UNAVAILABLE`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+  /api/v1/login/finish:
+    post:
+      operationId: finishLogin
+      summary: Anmeldung abschließen
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CeremonyFinishRequest'
+      responses:
+        '200':
+          description: Angemeldet
+          headers:
+            Set-Cookie:
+              description: Session-Cookie `__Host-flagme_session`
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeResponse'
+        '400':
+          description: '`INVALID_REQUEST`, Anfrage unlesbar'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '401':
+          description: '`LOGIN_FAILED`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '500':
+          description: '`INTERNAL_ERROR`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '503':
+          description: '`SERVICE_UNAVAILABLE`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+  /api/v1/logout:
+    post:
+      operationId: logout
+      summary: Session beenden; ohne Session ebenfalls erfolgreich
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: Abgemeldet
+          headers:
+            Set-Cookie:
+              description: löscht das Session-Cookie
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '500':
+          description: '`INTERNAL_ERROR`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '503':
+          description: '`SERVICE_UNAVAILABLE`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+  /api/v1/me:
+    get:
+      operationId: getMe
+      summary: Angemeldetes Konto
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: Konto der Session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeResponse'
+        '401':
+          description: '`UNAUTHENTICATED`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '500':
+          description: '`INTERNAL_ERROR`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '503':
+          description: '`SERVICE_UNAVAILABLE`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
 components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-flagme_session
   parameters:
     RequestId:
       name: X-Request-ID
@@ -48,6 +279,12 @@ components:
         - NOT_FOUND
         - METHOD_NOT_ALLOWED
         - INTERNAL_ERROR
+        - INVALID_REQUEST
+        - UNAUTHENTICATED
+        - SETUP_LINK_INVALID
+        - SETUP_FAILED
+        - LOGIN_FAILED
+        - SERVICE_UNAVAILABLE
     Meta:
       type: object
       required: [timestamp, version]
@@ -84,13 +321,15 @@ components:
       enum: [healthy, unhealthy, unknown]
     Health:
       type: object
-      required: [api, iam, db]
+      required: [api, iam, db, webauthn]
       properties:
         api:
           $ref: '#/components/schemas/ComponentHealth'
         iam:
           $ref: '#/components/schemas/ComponentHealth'
         db:
+          $ref: '#/components/schemas/ComponentHealth'
+        webauthn:
           $ref: '#/components/schemas/ComponentHealth'
     HealthResponse:
       allOf:
@@ -99,3 +338,55 @@ components:
           properties:
             data:
               $ref: '#/components/schemas/Health'
+    SetupStartRequest:
+      type: object
+      required: [token]
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          description: Token aus dem Fragment des Einrichtungslinks
+    CeremonyFinishRequest:
+      type: object
+      required: [ceremonyId, credential]
+      additionalProperties: false
+      properties:
+        ceremonyId:
+          type: string
+          format: uuid
+        credential:
+          type: object
+          description: Ergebnis von `PublicKeyCredential.toJSON()`
+          additionalProperties: true
+    Ceremony:
+      type: object
+      required: [ceremonyId, options]
+      properties:
+        ceremonyId:
+          type: string
+          format: uuid
+        options:
+          type: object
+          description: '`publicKey` für `PublicKeyCredential.parseCreationOptionsFromJSON` bzw. `parseRequestOptionsFromJSON`'
+          additionalProperties: true
+    CeremonyResponse:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/Ceremony'
+    Me:
+      type: object
+      required: [userId]
+      properties:
+        userId:
+          type: string
+          format: uuid
+    MeResponse:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/Me'

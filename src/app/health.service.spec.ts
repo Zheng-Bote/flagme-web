@@ -8,6 +8,7 @@ const FALLBACK_HEALTH: Health = {
   api: 'unhealthy',
   iam: 'unknown',
   db: 'unknown',
+  webauthn: 'unknown',
 };
 
 function envelope(data: Health, status: 200 | 503 = 200): HealthResponse {
@@ -19,7 +20,7 @@ function envelope(data: Health, status: 200 | 503 = 200): HealthResponse {
     detail: '',
     meta: {
       timestamp: '2026-01-01T00:00:00.000Z',
-      version: '0.1.0',
+      version: '0.2.0',
     },
     data,
   };
@@ -55,28 +56,43 @@ describe('HealthService', () => {
   it('shows all components as healthy for a valid 200 response', () => {
     service.start();
 
-    flushHealth({ api: 'healthy', iam: 'healthy', db: 'healthy' });
+    flushHealth({ api: 'healthy', iam: 'healthy', db: 'healthy', webauthn: 'healthy' });
 
-    expect(service.health()).toEqual({ api: 'healthy', iam: 'healthy', db: 'healthy' });
+    expect(service.health()).toEqual({
+      api: 'healthy',
+      iam: 'healthy',
+      db: 'healthy',
+      webauthn: 'healthy',
+    });
   });
 
   it('uses the envelope data for a 503 response with iam unhealthy and db unknown', () => {
     service.start();
 
-    flushHealth({ api: 'healthy', iam: 'unhealthy', db: 'unknown' }, 503);
+    flushHealth({ api: 'healthy', iam: 'unhealthy', db: 'unknown', webauthn: 'healthy' }, 503);
 
-    expect(service.health()).toEqual({ api: 'healthy', iam: 'unhealthy', db: 'unknown' });
+    expect(service.health()).toEqual({
+      api: 'healthy',
+      iam: 'unhealthy',
+      db: 'unknown',
+      webauthn: 'healthy',
+    });
   });
 
   it('uses the envelope data for a 503 response with iam and db unhealthy', () => {
     service.start();
 
-    flushHealth({ api: 'healthy', iam: 'unhealthy', db: 'unhealthy' }, 503);
+    flushHealth({ api: 'healthy', iam: 'unhealthy', db: 'unhealthy', webauthn: 'unhealthy' }, 503);
 
-    expect(service.health()).toEqual({ api: 'healthy', iam: 'unhealthy', db: 'unhealthy' });
+    expect(service.health()).toEqual({
+      api: 'healthy',
+      iam: 'unhealthy',
+      db: 'unhealthy',
+      webauthn: 'unhealthy',
+    });
   });
 
-  it('falls back to api unhealthy and iam/db unknown on a network error', () => {
+  it('falls back to api unhealthy and the other components unknown on a network error', () => {
     service.start();
 
     const request = http.expectOne('/health');
@@ -85,7 +101,7 @@ describe('HealthService', () => {
     expect(service.health()).toEqual(FALLBACK_HEALTH);
   });
 
-  it('falls back to api unhealthy and iam/db unknown for invalid 200 content', () => {
+  it('falls back to api unhealthy and the other components unknown for invalid 200 content', () => {
     service.start();
 
     const request = http.expectOne('/health');
@@ -94,24 +110,46 @@ describe('HealthService', () => {
     expect(service.health()).toEqual(FALLBACK_HEALTH);
   });
 
+  it('falls back to webauthn unknown when the field is missing', () => {
+    service.start();
+
+    const request = http.expectOne('/health');
+    request.flush(
+      envelope({ api: 'healthy', iam: 'healthy', db: 'healthy' } as unknown as Health),
+      { status: 200, statusText: 'OK' },
+    );
+
+    expect(service.health()).toEqual(FALLBACK_HEALTH);
+  });
+
   it('requests the next health status after 5 seconds', () => {
     service.start();
 
-    flushHealth({ api: 'healthy', iam: 'healthy', db: 'healthy' });
-    expect(service.health()).toEqual({ api: 'healthy', iam: 'healthy', db: 'healthy' });
+    flushHealth({ api: 'healthy', iam: 'healthy', db: 'healthy', webauthn: 'healthy' });
+    expect(service.health()).toEqual({
+      api: 'healthy',
+      iam: 'healthy',
+      db: 'healthy',
+      webauthn: 'healthy',
+    });
 
     vi.advanceTimersByTime(4999);
     http.expectNone('/health');
 
     vi.advanceTimersByTime(1);
-    flushHealth({ api: 'unhealthy', iam: 'unhealthy', db: 'unknown' }, 503);
+    flushHealth({ api: 'unhealthy', iam: 'unhealthy', db: 'unknown', webauthn: 'unknown' }, 503);
 
-    expect(service.health()).toEqual({ api: 'unhealthy', iam: 'unhealthy', db: 'unknown' });
+    expect(service.health()).toEqual({
+      api: 'unhealthy',
+      iam: 'unhealthy',
+      db: 'unknown',
+      webauthn: 'unknown',
+    });
   });
 
   it('gives up on a hanging request and polls again', () => {
     service.start();
-    flushHealth({ api: 'healthy', iam: 'healthy', db: 'healthy' });
+    flushHealth({ api: 'healthy', iam: 'healthy', db: 'healthy', webauthn: 'healthy' });
 
     vi.advanceTimersByTime(5000);
     const hanging = http.expectOne('/health');
@@ -120,7 +158,7 @@ describe('HealthService', () => {
     expect(service.health()).toEqual(FALLBACK_HEALTH);
 
     vi.advanceTimersByTime(1000);
-    flushHealth({ api: 'healthy', iam: 'healthy', db: 'healthy' });
+    flushHealth({ api: 'healthy', iam: 'healthy', db: 'healthy', webauthn: 'healthy' });
     expect(service.health().api).toBe('healthy');
   });
 
@@ -131,11 +169,29 @@ describe('HealthService', () => {
     vi.advanceTimersByTime(3999);
     http.expectNone('/health');
 
-    firstRequest.flush(envelope({ api: 'healthy', iam: 'healthy', db: 'healthy' }), {
-      status: 200,
-      statusText: 'OK',
-    });
+    firstRequest.flush(
+      envelope({ api: 'healthy', iam: 'healthy', db: 'healthy', webauthn: 'healthy' }),
+      {
+        status: 200,
+        statusText: 'OK',
+      },
+    );
 
-    expect(service.health()).toEqual({ api: 'healthy', iam: 'healthy', db: 'healthy' });
+    expect(service.health()).toEqual({
+      api: 'healthy',
+      iam: 'healthy',
+      db: 'healthy',
+      webauthn: 'healthy',
+    });
+  });
+
+  it('stops polling after stop', () => {
+    service.start();
+    flushHealth({ api: 'healthy', iam: 'healthy', db: 'healthy', webauthn: 'healthy' });
+
+    service.stop();
+
+    vi.advanceTimersByTime(10000);
+    http.expectNone('/health');
   });
 });

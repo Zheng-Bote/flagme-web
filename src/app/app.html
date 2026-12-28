@@ -1,18 +1,25 @@
-<main class="mx-auto flex min-h-dvh max-w-xl flex-col justify-center gap-6 p-6">
-  <hlm-card>
-    <hlm-card-header>
-      <h1 hlmCardTitle class="text-2xl">FlagMe</h1>
-      <p hlmCardDescription>Zustand der Plattform</p>
-    </hlm-card-header>
-    <div hlmCardContent>
-      <ul class="flex flex-col gap-3" aria-live="polite" aria-atomic="false">
-        @for (row of rows(); track row.name) {
-          <li class="flex items-center justify-between gap-4" [attr.data-component]="row.name">
-            <span class="font-medium">{{ row.name }}</span>
-            <span hlmBadge [variant]="badgeVariant(row.state)">{{ stateLabel(row.state) }}</span>
-          </li>
-        }
-      </ul>
-    </div>
-  </hlm-card>
-</main>
+<div class="min-h-dvh">
+  <header class="border-b border-border">
+    <nav
+      aria-label="Hauptnavigation"
+      class="mx-auto flex max-w-xl items-center gap-6 px-6 py-4 text-sm"
+    >
+      <a
+        routerLink="/"
+        routerLinkActive="font-semibold text-foreground"
+        [routerLinkActiveOptions]="{ exact: true }"
+        class="text-muted-foreground transition-colors hover:text-foreground"
+      >
+        Start
+      </a>
+      <a
+        routerLink="/status"
+        routerLinkActive="font-semibold text-foreground"
+        class="text-muted-foreground transition-colors hover:text-foreground"
+      >
+        Status
+      </a>
+    </nav>
+  </header>
+  <router-outlet />
+</div>

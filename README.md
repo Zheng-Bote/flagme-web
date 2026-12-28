@@ -34,4 +34,10 @@ API-Typen aus `contracts/api.yaml` neu erzeugen:
 npm run gen:api
 ```
 
-`contracts/api.yaml` ist eine unveränderte Kopie aus dem Haupt-Repo, Git-Tag `contracts-v0.1.0`.
+`contracts/api.yaml` ist eine unveränderte Kopie aus dem Haupt-Repo, Git-Tag `contracts-v0.2.0`.
+
+## Seiten
+
+- `/` zeigt die Startseite mit Anmeldestatus und Passkey-Anmeldung oder Abmeldung.
+- `/setup` richtet einen Passkey mit dem Token aus dem Linkfragment ein und entfernt das Fragment sofort aus der Adresse.
+- `/status` zeigt den Zustand der Plattform einschließlich der Passkey-Prüfung und fragt ihn nur ab, solange die Seite offen ist.
