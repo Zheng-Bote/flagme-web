@@ -294,6 +294,15 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
+      /** @description `INTERNAL_ERROR` */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
       /** @description `SERVICE_UNAVAILABLE` */
       503: {
         headers: {
@@ -341,6 +350,15 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
+      /** @description `INTERNAL_ERROR` */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
       /** @description `SERVICE_UNAVAILABLE` */
       503: {
         headers: {
@@ -371,6 +389,15 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['CeremonyResponse'];
+        };
+      };
+      /** @description `INTERNAL_ERROR` */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
         };
       };
       /** @description `SERVICE_UNAVAILABLE` */
@@ -429,6 +456,15 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
+      /** @description `INTERNAL_ERROR` */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
       /** @description `SERVICE_UNAVAILABLE` */
       503: {
         headers: {
@@ -457,6 +493,15 @@ export interface operations {
         headers: {
           /** @description löscht das Session-Cookie */
           'Set-Cookie'?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `INTERNAL_ERROR` */
+      500: {
+        headers: {
           [name: string]: unknown;
         };
         content: {
@@ -497,6 +542,15 @@ export interface operations {
       };
       /** @description `UNAUTHENTICATED` */
       401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `INTERNAL_ERROR` */
+      500: {
         headers: {
           [name: string]: unknown;
         };
