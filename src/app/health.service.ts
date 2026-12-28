@@ -11,6 +11,7 @@ import {
   type Observable,
   type Subscription,
 } from 'rxjs';
+import { isEnvelopeCode, isRecord } from './api/envelope';
 import type { components } from './api/schema';
 
 export type ComponentHealth = components['schemas']['ComponentHealth'];
@@ -27,24 +28,12 @@ const HEALTH_VALUES: ReadonlySet<string> = new Set<ComponentHealth>([
   'unknown',
 ]);
 
-// Fehlt hier ein Code aus dem Vertrag, schlägt der Build fehl.
-const ENVELOPE_CODES: Record<components['schemas']['Code'], true> = {
-  OK: true,
-  SERVICE_DEGRADED: true,
-  NOT_FOUND: true,
-  METHOD_NOT_ALLOWED: true,
-  INTERNAL_ERROR: true,
-};
-
 const UNREACHABLE_HEALTH: Health = {
   api: 'unhealthy',
   iam: 'unknown',
   db: 'unknown',
+  webauthn: 'unknown',
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function isComponentHealth(value: unknown): value is ComponentHealth {
   return typeof value === 'string' && HEALTH_VALUES.has(value);
@@ -60,8 +49,7 @@ function parseHealthEnvelope(value: unknown): Health | null {
   if (
     typeof id !== 'string' ||
     typeof status !== 'number' ||
-    typeof code !== 'string' ||
-    !Object.hasOwn(ENVELOPE_CODES, code) ||
+    !isEnvelopeCode(code) ||
     typeof title !== 'string' ||
     typeof detail !== 'string'
   ) {
@@ -83,12 +71,18 @@ function parseHealthEnvelope(value: unknown): Health | null {
   const api = data['api'];
   const iam = data['iam'];
   const db = data['db'];
+  const webauthn = data['webauthn'];
 
-  if (!isComponentHealth(api) || !isComponentHealth(iam) || !isComponentHealth(db)) {
+  if (
+    !isComponentHealth(api) ||
+    !isComponentHealth(iam) ||
+    !isComponentHealth(db) ||
+    !isComponentHealth(webauthn)
+  ) {
     return null;
   }
 
-  return { api, iam, db };
+  return { api, iam, db, webauthn };
 }
 
 @Service()
@@ -98,6 +92,7 @@ export class HealthService {
     api: 'unknown',
     iam: 'unknown',
     db: 'unknown',
+    webauthn: 'unknown',
   });
   private subscription?: Subscription;
 

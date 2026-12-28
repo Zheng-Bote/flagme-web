@@ -1,0 +1,32 @@
+<main class="mx-auto flex min-h-[calc(100dvh-4rem)] max-w-xl flex-col justify-center gap-6 p-6">
+  <hlm-card>
+    <hlm-card-header>
+      <h1 hlmCardTitle class="text-2xl">Passkey einrichten</h1>
+      <p hlmCardDescription>Einrichtung mit deinem persönlichen Link</p>
+    </hlm-card-header>
+    <div hlmCardContent class="flex flex-col items-start gap-4">
+      @if (!hasToken()) {
+        <p role="alert" class="text-destructive">
+          Für die Einrichtung ist der vollständige Link nötig.
+        </p>
+      } @else {
+        @if (message()) {
+          <p role="alert" class="text-destructive">{{ message() }}</p>
+        }
+        @if (!linkInvalid()) {
+          <button
+            type="button"
+            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
+            [disabled]="busy()"
+            (click)="setup()"
+          >
+            Passkey einrichten
+          </button>
+        }
+        @if (busy()) {
+          <p role="status">Einrichtung läuft …</p>
+        }
+      }
+    </div>
+  </hlm-card>
+</main>
