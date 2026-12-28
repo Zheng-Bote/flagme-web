@@ -10,6 +10,14 @@ const INITIAL_HEALTH: Health = {
   db: 'unknown',
 };
 
+function stateOf(element: HTMLElement, component: string): string | undefined {
+  return element
+    .querySelector(
+      `[data-component="${component}"] [data-slot="badge"], [data-component="${component}"] [hlmBadge]`,
+    )
+    ?.textContent?.trim();
+}
+
 describe('App', () => {
   const health = signal<Health>(INITIAL_HEALTH);
   const healthService = {
@@ -36,9 +44,9 @@ describe('App', () => {
 
     expect(element.querySelector('h1')?.textContent).toContain('FlagMe');
     expect(element.querySelector('[aria-live="polite"]')).not.toBeNull();
-    expect(element.querySelector('[data-component="api"]')?.textContent).toContain('gesund');
-    expect(element.querySelector('[data-component="iam"]')?.textContent).toContain('nicht gesund');
-    expect(element.querySelector('[data-component="db"]')?.textContent).toContain('unbekannt');
+    expect(stateOf(element, 'api')).toBe('gesund');
+    expect(stateOf(element, 'iam')).toBe('nicht gesund');
+    expect(stateOf(element, 'db')).toBe('unbekannt');
     expect(healthService.start).toHaveBeenCalled();
   });
 
@@ -50,8 +58,8 @@ describe('App', () => {
     fixture.detectChanges();
 
     const element = fixture.nativeElement as HTMLElement;
-    expect(element.querySelector('[data-component="api"]')?.textContent).toContain('nicht gesund');
-    expect(element.querySelector('[data-component="iam"]')?.textContent).toContain('unbekannt');
-    expect(element.querySelector('[data-component="db"]')?.textContent).toContain('gesund');
+    expect(stateOf(element, 'api')).toBe('nicht gesund');
+    expect(stateOf(element, 'iam')).toBe('unbekannt');
+    expect(stateOf(element, 'db')).toBe('gesund');
   });
 });

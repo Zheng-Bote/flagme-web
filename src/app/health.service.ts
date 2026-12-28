@@ -6,6 +6,7 @@ import {
   map,
   of,
   startWith,
+  timeout,
   timer,
   type Observable,
   type Subscription,
@@ -17,6 +18,8 @@ export type Health = components['schemas']['Health'];
 export type HealthResponse = components['schemas']['HealthResponse'];
 
 export const HEALTH_POLL_INTERVAL_MS = 5000;
+/** Kürzer als der Takt, damit eine hängende api die Anzeige nicht einfriert. */
+export const HEALTH_TIMEOUT_MS = 4000;
 
 const HEALTH_VALUES: ReadonlySet<string> = new Set<ComponentHealth>([
   'healthy',
@@ -24,13 +27,14 @@ const HEALTH_VALUES: ReadonlySet<string> = new Set<ComponentHealth>([
   'unknown',
 ]);
 
-const ENVELOPE_CODES: ReadonlySet<string> = new Set([
-  'OK',
-  'SERVICE_DEGRADED',
-  'NOT_FOUND',
-  'METHOD_NOT_ALLOWED',
-  'INTERNAL_ERROR',
-]);
+// Fehlt hier ein Code aus dem Vertrag, schlägt der Build fehl.
+const ENVELOPE_CODES: Record<components['schemas']['Code'], true> = {
+  OK: true,
+  SERVICE_DEGRADED: true,
+  NOT_FOUND: true,
+  METHOD_NOT_ALLOWED: true,
+  INTERNAL_ERROR: true,
+};
 
 const UNREACHABLE_HEALTH: Health = {
   api: 'unhealthy',
@@ -57,7 +61,7 @@ function parseHealthEnvelope(value: unknown): Health | null {
     typeof id !== 'string' ||
     typeof status !== 'number' ||
     typeof code !== 'string' ||
-    !ENVELOPE_CODES.has(code) ||
+    !Object.hasOwn(ENVELOPE_CODES, code) ||
     typeof title !== 'string' ||
     typeof detail !== 'string'
   ) {
@@ -119,6 +123,7 @@ export class HealthService {
 
   private fetchOnce(): Observable<Health> {
     return this.http.get<unknown>('/health', { observe: 'response' }).pipe(
+      timeout(HEALTH_TIMEOUT_MS),
       map((response) =>
         response.status === 200
           ? (parseHealthEnvelope(response.body) ?? UNREACHABLE_HEALTH)

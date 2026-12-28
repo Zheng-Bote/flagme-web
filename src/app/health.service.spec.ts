@@ -109,11 +109,26 @@ describe('HealthService', () => {
     expect(service.health()).toEqual({ api: 'unhealthy', iam: 'unhealthy', db: 'unknown' });
   });
 
+  it('gives up on a hanging request and polls again', () => {
+    service.start();
+    flushHealth({ api: 'healthy', iam: 'healthy', db: 'healthy' });
+
+    vi.advanceTimersByTime(5000);
+    const hanging = http.expectOne('/health');
+    vi.advanceTimersByTime(4000);
+    expect(hanging.cancelled).toBe(true);
+    expect(service.health()).toEqual(FALLBACK_HEALTH);
+
+    vi.advanceTimersByTime(1000);
+    flushHealth({ api: 'healthy', iam: 'healthy', db: 'healthy' });
+    expect(service.health().api).toBe('healthy');
+  });
+
   it('does not start a second request while one is still pending', () => {
     service.start();
 
     const firstRequest = http.expectOne('/health');
-    vi.advanceTimersByTime(5000);
+    vi.advanceTimersByTime(3999);
     http.expectNone('/health');
 
     firstRequest.flush(envelope({ api: 'healthy', iam: 'healthy', db: 'healthy' }), {
