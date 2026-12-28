@@ -1,0 +1,54 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: ["main"]
+  schedule:
+    # Weekly, to catch newly disclosed vulnerabilities (Mon 04:27 UTC)
+    - cron: "27 4 * * 1"
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  web:
+    name: Build and tests
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Contract copy matches its tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^  version: //p' contracts/api.yaml)"
+          curl -fsS --retry 3 "https://raw.githubusercontent.com/Zheng-Bote/flag-me_gallery/contracts-v$version/contracts/openapi/api.yaml" |
+            diff - contracts/api.yaml
+      - name: Generated types are up to date
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run gen:api
+          npx prettier --write src/app/api/schema.ts
+          git diff --exit-code src/app/api/schema.ts
+      - run: npx prettier --check src e2e
+      - run: npm run build
+      - run: npm test -- --watch=false
+
+  security:
+    uses: Zheng-Bote/flag-me_gallery/.github/workflows/security.yml@ci-v1
+    permissions:
+      contents: read
