@@ -2,7 +2,7 @@
 // Aufruf: `deploy/dev/flagme e2e` im Haupt-Repo.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -63,8 +63,16 @@ try {
   });
   let nextId = 0;
   const pending = new Map();
+  // Letzte X-Request-ID je Pfad, wie sie der Browser gesehen hat.
+  const requestIds = new Map();
   socket.onmessage = ({ data }) => {
-    const { id, result, error } = JSON.parse(data);
+    const { id, result, error, method, params } = JSON.parse(data);
+    if (method === 'Network.responseReceived') {
+      const { url, headers } = params.response;
+      const name = Object.keys(headers).find((h) => h.toLowerCase() === 'x-request-id');
+      requestIds.set(new URL(url).pathname, headers[name]);
+      return;
+    }
     if (!pending.has(id)) return;
     const { resolve, reject } = pending.get(id);
     pending.delete(id);
@@ -82,6 +90,7 @@ try {
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
   const page = (method, params) => send(method, params, sessionId);
   await page('Page.enable');
+  await page('Network.enable');
   await page('WebAuthn.enable');
   const { authenticatorId } = await page('WebAuthn.addVirtualAuthenticator', {
     options: {
@@ -155,6 +164,14 @@ try {
   const { credentials } = await page('WebAuthn.getCredentials', { authenticatorId });
   assert.equal(credentials.length, 1);
   assert.equal(credentials[0].isResidentCredential, true);
+  const accountId = before.body.data.userId;
+  const events = [{ kind: 'bootstrap', accountId, requestId: null }];
+  const happened = (path, ...kinds) => {
+    const requestId = requestIds.get(path);
+    assert.ok(requestId, `keine X-Request-ID von ${path}`);
+    events.push(...kinds.map((kind) => ({ kind, accountId, requestId })));
+  };
+  happened('/api/v1/setup/finish', 'passkey_registered', 'signed_in');
   step('Passkey eingerichtet und angemeldet');
 
   await click('Abmelden');
@@ -164,13 +181,15 @@ try {
   assert.equal(await sessionCookie(), undefined);
   const after = await me(first.value);
   assert.deepEqual([after.status, after.body.code], [401, 'UNAUTHENTICATED']);
+  happened('/api/v1/logout', 'signed_out');
   step('abgemeldet, altes Cookie gilt nicht mehr');
 
   await click('Mit Passkey anmelden');
   await sees('Du bist angemeldet.');
   const second = await sessionCookie();
   assert.notEqual(second.value, first.value);
-  assert.equal((await me(second.value)).body.data.userId, before.body.data.userId);
+  assert.equal((await me(second.value)).body.data.userId, accountId);
+  happened('/api/v1/login/finish', 'signed_in');
   step('mit demselben Passkey wieder angemeldet');
 
   await open(link);
@@ -199,6 +218,10 @@ try {
     }
   }
   step('kein Token in den Logs');
+  // Was jetzt im Audit-Log stehen muss; verglichen wird nach diesem Ablauf.
+  if (process.env.FLAGME_E2E_EVENTS) {
+    await writeFile(process.env.FLAGME_E2E_EVENTS, JSON.stringify(events));
+  }
   await send('Browser.close').catch(() => {});
 } finally {
   chrome.kill();
