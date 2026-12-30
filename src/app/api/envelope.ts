@@ -12,6 +12,7 @@ const ENVELOPE_CODES: Record<ApiCode, true> = {
   INTERNAL_ERROR: true,
   INVALID_REQUEST: true,
   UNAUTHENTICATED: true,
+  FORBIDDEN: true,
   SETUP_LINK_INVALID: true,
   SETUP_FAILED: true,
   LOGIN_FAILED: true,

@@ -34,7 +34,7 @@ API-Typen aus `contracts/api.yaml` neu erzeugen:
 npm run gen:api
 ```
 
-`contracts/api.yaml` ist eine unveränderte Kopie aus dem Haupt-Repo, Git-Tag `contracts-v0.2.0`.
+`contracts/api.yaml` ist eine unveränderte Kopie aus dem Haupt-Repo, Git-Tag `contracts-v0.5.0`.
 
 ## Seiten
 

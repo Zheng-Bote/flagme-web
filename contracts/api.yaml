@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FlagMe API
-  version: 0.2.0
+  version: 0.5.0
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -254,6 +254,53 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Envelope'
+  /api/v1/accounts:
+    get:
+      operationId: listAccounts
+      summary: Alle Konten, sortiert nach Benutzername; verlangt die Berechtigung `user.read`
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Konten
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountsResponse'
+        '400':
+          description: '`INVALID_REQUEST`, `limit` oder `offset` ungültig'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '401':
+          description: '`UNAUTHENTICATED`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '403':
+          description: '`FORBIDDEN`, die Berechtigung fehlt'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '500':
+          description: '`INTERNAL_ERROR`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '503':
+          description: '`SERVICE_UNAVAILABLE`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
 components:
   securitySchemes:
     session:
@@ -269,6 +316,24 @@ components:
       schema:
         type: string
         format: uuid
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+    Offset:
+      name: offset
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 4294967295
+        default: 0
   schemas:
     Code:
       type: string
@@ -281,6 +346,7 @@ components:
         - INTERNAL_ERROR
         - INVALID_REQUEST
         - UNAUTHENTICATED
+        - FORBIDDEN
         - SETUP_LINK_INVALID
         - SETUP_FAILED
         - LOGIN_FAILED
@@ -295,6 +361,16 @@ components:
           description: UTC, RFC 3339
         version:
           type: string
+        count:
+          type: integer
+          minimum: 0
+          description: Nur bei Sammlungen; Zahl aller Einträge, unabhängig von `limit` und `offset`
+        limit:
+          type: integer
+          description: Nur bei Sammlungen mit `offset`
+        offset:
+          type: integer
+          description: Nur bei Sammlungen mit `offset`
     Envelope:
       type: object
       required: [id, status, code, title, detail, meta, data]
@@ -390,3 +466,33 @@ components:
           properties:
             data:
               $ref: '#/components/schemas/Me'
+    Account:
+      type: object
+      required: [id, userName, displayName, status, role]
+      properties:
+        id:
+          type: string
+          format: uuid
+        userName:
+          type: string
+        displayName:
+          type: string
+        status:
+          type: string
+          enum: [active, disabled, locked]
+        role:
+          type: string
+          enum: [viewer, editor, admin]
+    AccountsResponse:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            meta:
+              allOf:
+                - $ref: '#/components/schemas/Meta'
+              required: [count, limit, offset]
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Account'
