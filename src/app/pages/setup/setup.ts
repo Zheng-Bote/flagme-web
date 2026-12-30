@@ -4,10 +4,11 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { AuthService } from '../../auth/auth.service';
+import { TotpSetupStep } from '../totp/totp-setup';
 
 @Component({
   selector: 'app-setup-page',
-  imports: [...HlmCardImports],
+  imports: [TotpSetupStep, ...HlmCardImports],
   templateUrl: './setup.html',
   styleUrl: './setup.css',
 })
@@ -19,6 +20,8 @@ export class SetupPage {
 
   protected readonly hasToken = signal(false);
   protected readonly busy = signal(false);
+  /** Der Passkey gilt und das Mitglied ist angemeldet; TOTP ist nur noch ein Angebot. */
+  protected readonly passkeyDone = signal(false);
   protected readonly linkInvalid = signal(false);
   protected readonly message = signal<string | null>(null);
 
@@ -47,7 +50,8 @@ export class SetupPage {
 
       switch (result.kind) {
         case 'success':
-          await this.router.navigateByUrl('/');
+          this.token = null;
+          this.passkeyDone.set(true);
           break;
         case 'cancelled':
           this.message.set('Die Einrichtung wurde abgebrochen.');
@@ -74,10 +78,15 @@ export class SetupPage {
     }
   }
 
+  protected async leave(): Promise<void> {
+    await this.router.navigateByUrl('/');
+  }
+
   private accept(fragment: string): void {
     this.token = new URLSearchParams(fragment).get('token') || null;
     this.hasToken.set(this.token !== null);
     this.linkInvalid.set(false);
+    this.passkeyDone.set(false);
     this.message.set(null);
 
     // Sofort aus Adresszeile und Verlauf, danach auch aus dem Zustand des Routers.

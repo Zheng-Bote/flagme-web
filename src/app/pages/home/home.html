@@ -1,7 +1,9 @@
 <main class="mx-auto flex min-h-[calc(100dvh-4rem)] max-w-xl flex-col justify-center gap-6 p-6">
   <hlm-card>
     <hlm-card-header>
-      <h1 hlmCardTitle class="text-2xl">FlagMe</h1>
+      <h1 #heading tabindex="-1" hlmCardTitle class="text-2xl focus-visible:outline-none">
+        FlagMe
+      </h1>
       <p hlmCardDescription>Start</p>
     </hlm-card-header>
     <div hlmCardContent class="flex flex-col items-start gap-4">
@@ -14,6 +16,25 @@
           <p>
             Konto-ID: <span class="font-mono">{{ userId() }}</span>
           </p>
+          <p role="status" class="empty:hidden">{{ status() }}</p>
+          @if (settingUpTotp()) {
+            <app-totp-setup
+              class="w-full"
+              skipLabel="Abbrechen"
+              (finished)="totpFinished()"
+              (skipped)="totpSkipped()"
+              (loggedOut)="totpLoggedOut()"
+            />
+          } @else if (canSetUpTotp()) {
+            <button
+              type="button"
+              [class]="secondaryButton"
+              [attr.aria-disabled]="busy() || null"
+              (click)="startTotpSetup()"
+            >
+              Authenticator-App einrichten
+            </button>
+          }
           <button
             type="button"
             class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
@@ -32,6 +53,57 @@
           >
             Mit Passkey anmelden
           </button>
+          <form
+            aria-labelledby="code-login-heading"
+            class="flex w-full flex-col items-start gap-4 border-t border-border pt-4"
+            [formGroup]="codeForm"
+            (ngSubmit)="loginWithCode()"
+          >
+            <h2 id="code-login-heading" class="text-lg font-medium">Oder mit Authenticator-App</h2>
+            <div class="flex w-full flex-col gap-1">
+              <label for="login-user-name" class="text-sm font-medium">Benutzername</label>
+              <input
+                id="login-user-name"
+                name="username"
+                type="text"
+                formControlName="userName"
+                autocomplete="username"
+                autocapitalize="none"
+                autocorrect="off"
+                spellcheck="false"
+                enterkeyhint="next"
+                aria-required="true"
+                [attr.aria-invalid]="
+                  codeForm.controls.userName.touched && codeForm.controls.userName.invalid
+                    ? 'true'
+                    : null
+                "
+                [class]="field"
+              />
+            </div>
+            <div class="flex w-full flex-col gap-1">
+              <label for="login-code" class="text-sm font-medium">Code aus der App</label>
+              <p id="login-code-hint" class="text-sm text-muted-foreground">Sechs Ziffern.</p>
+              <input
+                id="login-code"
+                name="code"
+                type="text"
+                inputmode="numeric"
+                formControlName="code"
+                autocomplete="one-time-code"
+                enterkeyhint="done"
+                aria-required="true"
+                aria-describedby="login-code-hint"
+                [attr.aria-invalid]="
+                  codeForm.controls.code.touched && codeForm.controls.code.invalid ? 'true' : null
+                "
+                [class]="field"
+              />
+            </div>
+            <button type="submit" [class]="primaryButton" [attr.aria-disabled]="busy() || null">
+              Mit Code anmelden
+            </button>
+          </form>
         }
         @case ('unavailable') {
           <p role="alert" class="text-destructive">Der Dienst ist gerade nicht erreichbar.</p>

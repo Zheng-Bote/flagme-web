@@ -496,4 +496,84 @@ describe('AuthService', () => {
 
     expect(await resultPromise).toEqual({ kind: 'unavailable' });
   });
+
+  it('logs in with user name and code and knows the account', async () => {
+    const pending = service.loginWithTotp('eva', '123456');
+    const request = http.expectOne('/api/v1/login/totp');
+    expect(request.request.body).toEqual({ userName: 'eva', code: '123456' });
+    request.flush(envelope({ userId: USER_ID, permissions: ['user.read'], hasTotp: true }));
+
+    expect(await pending).toEqual({ kind: 'success', userId: USER_ID });
+    expect(service.account()).toEqual({
+      userId: USER_ID,
+      permissions: ['user.read'],
+      hasTotp: true,
+    });
+  });
+
+  it('reports every rejected code the same way', async () => {
+    const pending = service.loginWithTotp('eva', '123456');
+    http
+      .expectOne('/api/v1/login/totp')
+      .flush(envelope(null, 'LOGIN_FAILED', 401), { status: 401, statusText: 'Unauthorized' });
+    expect(await pending).toEqual({ kind: 'rejected' });
+    expect(service.account()).toBeNull();
+  });
+
+  it('starts and confirms TOTP and remembers that the account has it', async () => {
+    const me = service.me();
+    http
+      .expectOne('/api/v1/me')
+      .flush(envelope({ userId: USER_ID, permissions: [], hasTotp: false }));
+    await me;
+    expect(service.account()?.hasTotp).toBe(false);
+
+    const starting = service.startTotp();
+    const start = http.expectOne('/api/v1/totp/start');
+    expect(start.request.body).toEqual({});
+    const setup = { secret: 'GEZDGNBV', qrRows: ['10', '01'] };
+    start.flush(envelope(setup));
+    expect(await starting).toEqual({ kind: 'success', setup });
+    expect(service.account()?.hasTotp).toBe(false);
+
+    const finishing = service.finishTotp('123456');
+    const finish = http.expectOne('/api/v1/totp/finish');
+    expect(finish.request.body).toEqual({ code: '123456' });
+    finish.flush(envelope(null));
+    expect(await finishing).toEqual({ kind: 'success' });
+    expect(service.account()?.hasTotp).toBe(true);
+  });
+
+  it('names the reason why TOTP is not set up', async () => {
+    for (const [code, status, kind] of [
+      ['TOTP_CODE_INVALID', 400, 'code-invalid'],
+      ['LOGIN_TOO_OLD', 403, 'login-too-old'],
+      ['UNAUTHENTICATED', 401, 'unauthenticated'],
+      ['CHANGE_NOT_ALLOWED', 409, 'not-allowed'],
+      ['SERVICE_UNAVAILABLE', 503, 'unavailable'],
+    ] as const) {
+      const refusal = envelope(null, code, status);
+      const starting = service.startTotp();
+      http.expectOne('/api/v1/totp/start').flush(refusal, { status, statusText: 'Fehler' });
+      expect(await starting).toEqual({ kind });
+      const finishing = service.finishTotp('123456');
+      http.expectOne('/api/v1/totp/finish').flush(refusal, { status, statusText: 'Fehler' });
+      expect(await finishing).toEqual({ kind });
+    }
+  });
+
+  it('refuses a QR code that is not a square of modules', async () => {
+    for (const qrRows of [[], ['10'], ['1x', '01'], ['10', 1], 'x']) {
+      const starting = service.startTotp();
+      http.expectOne('/api/v1/totp/start').flush(envelope({ secret: 'GEZDGNBV', qrRows }));
+      expect(await starting).toEqual({ kind: 'unavailable' });
+    }
+  });
+
+  it('offers nothing about TOTP when an older api does not mention it', async () => {
+    const me = service.me();
+    http.expectOne('/api/v1/me').flush(envelope({ userId: USER_ID, permissions: [] }));
+    await me;
+    expect(service.account()?.hasTotp).toBe(true);
+  });
 });

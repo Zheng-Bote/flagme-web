@@ -89,6 +89,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/login/totp': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Mit Benutzername und TOTP-Code anmelden */
+    post: operations['loginWithTotp'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/logout': {
     parameters: {
       query?: never;
@@ -117,6 +134,40 @@ export interface paths {
     get: operations['getMe'];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/totp/start': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** TOTP-Einrichtung beginnen; ersetzt einen offenen Versuch */
+    post: operations['startTotpSetup'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/totp/finish': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** TOTP mit einem Code bestätigen; erst danach gilt es */
+    post: operations['finishTotpSetup'];
     delete?: never;
     options?: never;
     head?: never;
@@ -216,7 +267,9 @@ export interface components {
       | 'SERVICE_UNAVAILABLE'
       | 'USER_NAME_TAKEN'
       | 'GROUP_NAME_TAKEN'
-      | 'CHANGE_NOT_ALLOWED';
+      | 'CHANGE_NOT_ALLOWED'
+      | 'TOTP_CODE_INVALID'
+      | 'LOGIN_TOO_OLD';
     Meta: {
       /**
        * Format: date-time
@@ -285,9 +338,31 @@ export interface components {
       userId: string;
       /** @description Namen aus `contracts/permissions`, nur zum Ausblenden in der Oberfläche; ein unbekannter erlaubt nichts */
       permissions: string[];
+      /** @description Das Konto hat ein bestätigtes TOTP */
+      hasTotp: boolean;
     };
     MeResponse: components['schemas']['Envelope'] & {
       data?: components['schemas']['Me'];
+    };
+    TotpLoginRequest: {
+      userName: string;
+      /** @description Sechs Ziffern aus der Authenticator-App; jeder Code gilt einmal */
+      code: string;
+    };
+    /** @description Leeres Objekt; der Inhaltstyp JSON hält fremde Formulare ab. */
+    TotpStartRequest: Record<string, never>;
+    TotpFinishRequest: {
+      /** @description Sechs Ziffern aus der Authenticator-App */
+      code: string;
+    };
+    TotpSetup: {
+      /** @description Geheim; Base32 ohne Auffüllung, zum Abtippen */
+      secret: string;
+      /** @description Geheim; QR-Code mit der `otpauth`-Adresse, je Zeile ein Text aus `0` (hell) und `1` (dunkel), quadratisch, ohne den hellen Rand von vier Modulen */
+      qrRows: string[];
+    };
+    TotpSetupResponse: components['schemas']['Envelope'] & {
+      data?: components['schemas']['TotpSetup'];
     };
     /** @enum {string} */
     AccountStatus: 'active' | 'disabled' | 'locked';
@@ -637,6 +712,71 @@ export interface operations {
       };
     };
   };
+  loginWithTotp: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
+        'X-Request-ID'?: components['parameters']['RequestId'];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TotpLoginRequest'];
+      };
+    };
+    responses: {
+      /** @description Angemeldet */
+      200: {
+        headers: {
+          /** @description Session-Cookie `__Host-flagme_session` */
+          'Set-Cookie'?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MeResponse'];
+        };
+      };
+      /** @description `INVALID_REQUEST`, Anfrage unlesbar */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `LOGIN_FAILED`, immer dieselbe Antwort: Name oder Code falsch, Code schon benutzt, kein TOTP, Konto nicht aktiv oder zu viele Fehlversuche */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `INTERNAL_ERROR` */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `SERVICE_UNAVAILABLE` */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+    };
+  };
   logout: {
     parameters: {
       query?: never;
@@ -703,6 +843,168 @@ export interface operations {
       };
       /** @description `UNAUTHENTICATED` */
       401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `INTERNAL_ERROR` */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `SERVICE_UNAVAILABLE` */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+    };
+  };
+  startTotpSetup: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
+        'X-Request-ID'?: components['parameters']['RequestId'];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TotpStartRequest'];
+      };
+    };
+    responses: {
+      /** @description Geheimnis und QR-Code; sie erscheinen nur in dieser Antwort */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TotpSetupResponse'];
+        };
+      };
+      /** @description `INVALID_REQUEST`, Anfrage unlesbar */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `UNAUTHENTICATED` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `LOGIN_TOO_OLD`, die Anmeldung ist älter als 10 Minuten */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `CHANGE_NOT_ALLOWED`, TOTP ist schon aktiv */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `INTERNAL_ERROR` */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `SERVICE_UNAVAILABLE` */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+    };
+  };
+  finishTotpSetup: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
+        'X-Request-ID'?: components['parameters']['RequestId'];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TotpFinishRequest'];
+      };
+    };
+    responses: {
+      /** @description TOTP ist aktiv */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `INVALID_REQUEST` oder `TOTP_CODE_INVALID`; ein neuer Versuch ist möglich */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `UNAUTHENTICATED` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `LOGIN_TOO_OLD`, die Anmeldung ist älter als 10 Minuten */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `CHANGE_NOT_ALLOWED`, TOTP ist schon aktiv oder kein Versuch der letzten 15 Minuten offen */
+      409: {
         headers: {
           [name: string]: unknown;
         };

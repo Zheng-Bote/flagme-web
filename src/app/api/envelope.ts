@@ -20,6 +20,8 @@ const ENVELOPE_CODES: Record<ApiCode, true> = {
   USER_NAME_TAKEN: true,
   GROUP_NAME_TAKEN: true,
   CHANGE_NOT_ALLOWED: true,
+  TOTP_CODE_INVALID: true,
+  LOGIN_TOO_OLD: true,
 };
 
 export function isRecord(value: unknown): value is Record<string, unknown> {

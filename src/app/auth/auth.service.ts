@@ -18,6 +18,16 @@ export type MeOutcome =
   | { readonly kind: 'unauthenticated' }
   | { readonly kind: 'unavailable' };
 
+export type TotpSetup = components['schemas']['TotpSetup'];
+
+export type TotpFailure =
+  'code-invalid' | 'login-too-old' | 'unauthenticated' | 'not-allowed' | 'unavailable';
+
+export type TotpStartOutcome =
+  { readonly kind: 'success'; readonly setup: TotpSetup } | { readonly kind: TotpFailure };
+
+export type TotpFinishOutcome = { readonly kind: 'success' } | { readonly kind: TotpFailure };
+
 export type LogoutOutcome = { readonly kind: 'success' } | { readonly kind: 'unavailable' };
 
 type Ceremony = components['schemas']['Ceremony'];
@@ -65,7 +75,32 @@ function parseMe(value: unknown): Me | null {
     ? names.filter((name): name is string => typeof name === 'string')
     : [];
 
-  return { userId, permissions };
+  // Eine ältere api kennt TOTP nicht; dann gibt es auch nichts einzurichten.
+  const hasTotp = value.data['hasTotp'] !== false;
+
+  return { userId, permissions, hasTotp };
+}
+
+function parseTotpSetup(value: unknown): TotpSetup | null {
+  if (!isEnvelope(value) || value.code !== 'OK' || !isRecord(value.data)) {
+    return null;
+  }
+
+  const { secret, qrRows } = value.data;
+  if (typeof secret !== 'string' || secret.length === 0 || !Array.isArray(qrRows)) {
+    return null;
+  }
+
+  const rows = qrRows.filter((row): row is string => typeof row === 'string');
+  const square =
+    rows.length > 0 &&
+    rows.length === qrRows.length &&
+    rows.every((row) => row.length === rows.length && /^[01]+$/.test(row));
+  return square ? { secret, qrRows: rows } : null;
+}
+
+function parseOk(value: unknown): true | null {
+  return isEnvelope(value) && value.code === 'OK' ? true : null;
 }
 
 function errorName(error: unknown): string | null {
@@ -231,10 +266,47 @@ export class AuthService {
     return { kind: 'success', userId: finish.value.userId };
   }
 
-  async logout(): Promise<LogoutOutcome> {
-    const result = await this.postJson('/api/v1/logout', null, (value) =>
-      isEnvelope(value) && value.code === 'OK' ? true : null,
+  async loginWithTotp(userName: string, code: string): Promise<AuthOutcome> {
+    const result = await this.postJson<Me>(
+      '/api/v1/login/totp',
+      { userName, code } satisfies components['schemas']['TotpLoginRequest'],
+      parseMe,
     );
+    if (result.kind !== 'ok') {
+      return this.outcomeForFailedRequest(result);
+    }
+
+    this.changeAccount(result.value);
+    return { kind: 'success', userId: result.value.userId };
+  }
+
+  /** Jeder Aufruf erzeugt ein neues Geheimnis, das vorige gilt dann nicht mehr. */
+  async startTotp(): Promise<TotpStartOutcome> {
+    const result = await this.postJson<TotpSetup>('/api/v1/totp/start', {}, parseTotpSetup);
+    return result.kind === 'ok'
+      ? { kind: 'success', setup: result.value }
+      : { kind: this.totpFailure(result) };
+  }
+
+  async finishTotp(code: string): Promise<TotpFinishOutcome> {
+    const result = await this.postJson(
+      '/api/v1/totp/finish',
+      { code } satisfies components['schemas']['TotpFinishRequest'],
+      parseOk,
+    );
+    if (result.kind !== 'ok') {
+      return { kind: this.totpFailure(result) };
+    }
+
+    const account = this.account();
+    if (account) {
+      this.changeAccount({ ...account, hasTotp: true });
+    }
+    return { kind: 'success' };
+  }
+
+  async logout(): Promise<LogoutOutcome> {
+    const result = await this.postJson('/api/v1/logout', null, parseOk);
 
     if (result.kind !== 'ok') {
       return { kind: 'unavailable' };
@@ -316,6 +388,21 @@ export class AuthService {
         return { kind: 'http-error', code: envelopeCodeOf(error.error) };
       }
       return { kind: 'unavailable' };
+    }
+  }
+
+  private totpFailure(result: Exclude<PostOutcome<unknown>, { readonly kind: 'ok' }>): TotpFailure {
+    switch (result.kind === 'http-error' ? result.code : null) {
+      case 'TOTP_CODE_INVALID':
+        return 'code-invalid';
+      case 'LOGIN_TOO_OLD':
+        return 'login-too-old';
+      case 'UNAUTHENTICATED':
+        return 'unauthenticated';
+      case 'CHANGE_NOT_ALLOWED':
+        return 'not-allowed';
+      default:
+        return 'unavailable';
     }
   }
 

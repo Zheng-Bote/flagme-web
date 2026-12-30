@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FlagMe API
-  version: 0.6.0
+  version: 0.7.0
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -190,6 +190,55 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Envelope'
+  /api/v1/login/totp:
+    post:
+      operationId: loginWithTotp
+      summary: Mit Benutzername und TOTP-Code anmelden
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpLoginRequest'
+      responses:
+        '200':
+          description: Angemeldet
+          headers:
+            Set-Cookie:
+              description: Session-Cookie `__Host-flagme_session`
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeResponse'
+        '400':
+          description: '`INVALID_REQUEST`, Anfrage unlesbar'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '401':
+          description: '`LOGIN_FAILED`, immer dieselbe Antwort: Name oder Code falsch, Code schon benutzt, kein TOTP, Konto nicht aktiv oder zu viele Fehlversuche'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '500':
+          description: '`INTERNAL_ERROR`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '503':
+          description: '`SERVICE_UNAVAILABLE`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
   /api/v1/logout:
     post:
       operationId: logout
@@ -238,6 +287,120 @@ paths:
                 $ref: '#/components/schemas/MeResponse'
         '401':
           description: '`UNAUTHENTICATED`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '500':
+          description: '`INTERNAL_ERROR`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '503':
+          description: '`SERVICE_UNAVAILABLE`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+  /api/v1/totp/start:
+    post:
+      operationId: startTotpSetup
+      summary: TOTP-Einrichtung beginnen; ersetzt einen offenen Versuch
+      security: 
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpStartRequest'
+      responses:
+        '200':
+          description: Geheimnis und QR-Code; sie erscheinen nur in dieser Antwort
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TotpSetupResponse'
+        '400':
+          description: '`INVALID_REQUEST`, Anfrage unlesbar'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '401':
+          description: '`UNAUTHENTICATED`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '403':
+          description: '`LOGIN_TOO_OLD`, die Anmeldung ist älter als 10 Minuten'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '409':
+          description: '`CHANGE_NOT_ALLOWED`, TOTP ist schon aktiv'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '500':
+          description: '`INTERNAL_ERROR`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '503':
+          description: '`SERVICE_UNAVAILABLE`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+  /api/v1/totp/finish:
+    post:
+      operationId: finishTotpSetup
+      summary: TOTP mit einem Code bestätigen; erst danach gilt es
+      security: 
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpFinishRequest'
+      responses:
+        '200':
+          description: TOTP ist aktiv
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '400':
+          description: '`INVALID_REQUEST` oder `TOTP_CODE_INVALID`; ein neuer Versuch ist möglich'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '401':
+          description: '`UNAUTHENTICATED`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '403':
+          description: '`LOGIN_TOO_OLD`, die Anmeldung ist älter als 10 Minuten'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '409':
+          description: '`CHANGE_NOT_ALLOWED`, TOTP ist schon aktiv oder kein Versuch der letzten 15 Minuten offen'
           content:
             application/json:
               schema:
@@ -648,6 +811,8 @@ components:
         - USER_NAME_TAKEN
         - GROUP_NAME_TAKEN
         - CHANGE_NOT_ALLOWED
+        - TOTP_CODE_INVALID
+        - LOGIN_TOO_OLD
     Meta:
       type: object
       required: [timestamp, version]
@@ -751,7 +916,7 @@ components:
               $ref: '#/components/schemas/Ceremony'
     Me:
       type: object
-      required: [userId, permissions]
+      required: [userId, permissions, hasTotp]
       properties:
         userId:
           type: string
@@ -761,6 +926,9 @@ components:
           description: Namen aus `contracts/permissions`, nur zum Ausblenden in der Oberfläche; ein unbekannter erlaubt nichts
           items:
             type: string
+        hasTotp:
+          type: boolean
+          description: Das Konto hat ein bestätigtes TOTP
     MeResponse:
       allOf:
         - $ref: '#/components/schemas/Envelope'
@@ -768,6 +936,48 @@ components:
           properties:
             data:
               $ref: '#/components/schemas/Me'
+    TotpLoginRequest:
+      type: object
+      required: [userName, code]
+      additionalProperties: false
+      properties:
+        userName:
+          type: string
+        code:
+          type: string
+          description: Sechs Ziffern aus der Authenticator-App; jeder Code gilt einmal
+    TotpStartRequest:
+      type: object
+      description: Leeres Objekt; der Inhaltstyp JSON hält fremde Formulare ab.
+      additionalProperties: false
+    TotpFinishRequest:
+      type: object
+      required: [code]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          description: Sechs Ziffern aus der Authenticator-App
+    TotpSetup:
+      type: object
+      required: [secret, qrRows]
+      properties:
+        secret:
+          type: string
+          description: Geheim; Base32 ohne Auffüllung, zum Abtippen
+        qrRows:
+          type: array
+          description: Geheim; QR-Code mit der `otpauth`-Adresse, je Zeile ein Text aus `0` (hell) und `1` (dunkel), quadratisch, ohne den hellen Rand von vier Modulen
+          items:
+            type: string
+            pattern: '^[01]+$'
+    TotpSetupResponse:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/TotpSetup'
     AccountStatus:
       type: string
       enum: [active, disabled, locked]
