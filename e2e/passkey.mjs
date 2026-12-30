@@ -416,9 +416,98 @@ try {
   assert.equal((await me(memberSecond.value)).status, 401);
   step('Admin sperrt das Mitglied: Session ungültig, neue Anmeldung abgewiesen');
 
+  // Verlorene Faktoren: erst am gesperrten Konto ohne Link, dann am aktiven mit Link.
+  const resetCall = `POST /api/v1/accounts/${eva.id}/reset-factors`;
+  const setStatus = async (status) => {
+    await click('Eva Muster bearbeiten');
+    await until('Formular zum Bearbeiten', () =>
+      evaluate(`Boolean(document.querySelector('app-account-editor select'))`),
+    );
+    await enter('app-account-editor [formcontrolname=status]', status);
+    await click('Speichern');
+    await sees('Eva Muster ist geändert.');
+    happened(`PATCH /api/v1/accounts/${eva.id}`, {
+      kind: 'status_changed',
+      targetAccountId: eva.id,
+      newValue: status,
+    });
+  };
+  const shownLink = () => evaluate(`document.querySelector('input[readonly]')?.value ?? null`);
+  const reset = async () => {
+    await click('Faktoren zurücksetzen für Eva Muster');
+    await sees('Faktoren von Eva Muster zurücksetzen?');
+    await click('Ja, zurücksetzen');
+  };
+  const refusesOldFactors = async (code) => {
+    await member.open(link.origin);
+    await member.click('Mit Passkey anmelden');
+    await member.sees('Die Anmeldung hat nicht geklappt.');
+    await enterCode(code);
+    await member.sees('hilft nur Warten');
+  };
+  /** Ein neuer Passkey und TOTP über den Link; den alten Passkey hat das Mitglied verloren. */
+  const setUpAgain = async (url) => {
+    await member.page('WebAuthn.clearCredentials', { authenticatorId: member.authenticatorId });
+    await member.open(url);
+    await member.click('Passkey einrichten');
+    await member.sees('Scanne den QR-Code');
+    happened(
+      'POST /api/v1/setup/finish',
+      { kind: 'passkey_registered', ...byMember },
+      { kind: 'signed_in', ...byMember },
+    );
+    return member.sessionCookie();
+  };
+
+  await setStatus('active');
+  await click('Faktoren zurücksetzen für Eva Muster');
+  await sees('Faktoren von Eva Muster zurücksetzen?');
+  await click('Abbrechen');
+  assert.ok(!requests.some((r) => r.call === resetCall), 'Abbrechen sendet eine Anfrage');
+  await reset();
+  await sees('Einrichtungslink für Eva Muster');
+  const resetLink = await shownLink();
+  assert.notEqual(resetLink, memberLink);
+  happened(
+    resetCall,
+    { kind: 'factors_reset', targetAccountId: eva.id },
+    { kind: 'setup_link_issued', targetAccountId: eva.id },
+  );
+  const resetCode = totpCode(secret, Math.floor(Date.now() / 30_000) + 1);
+  await refusesOldFactors(resetCode);
+  await click('Schließen');
+  assert.equal(await shownLink(), null);
+  const memberThird = await setUpAgain(resetLink);
+  assert.deepEqual(
+    await me(memberThird.value).then(({ body }) => [body.data.userId, body.data.hasTotp]),
+    [eva.id, false],
+  );
+  step('Admin setzt die Faktoren zurück, der neue Link richtet einen neuen Passkey ein');
+
+  await open(new URL('/admin/accounts', link));
+  await setStatus('locked');
+  await reset();
+  await sees('Die Faktoren von Eva Muster sind zurückgesetzt.');
+  assert.equal(await shownLink(), null);
+  happened(resetCall, { kind: 'factors_reset', targetAccountId: eva.id });
+  await setStatus('active');
+  await member.open(link.origin);
+  await member.click('Mit Passkey anmelden');
+  await member.sees('Die Anmeldung hat nicht geklappt.');
+  assert.equal((await me(memberThird.value)).status, 401);
+  await click('Neuer Link für Eva Muster');
+  await sees('Einrichtungslink für Eva Muster');
+  const renewedLink = await shownLink();
+  happened(`POST /api/v1/accounts/${eva.id}/setup-link`, {
+    kind: 'setup_link_issued',
+    targetAccountId: eva.id,
+  });
+  step('gesperrtes Konto: kein Link beim Zurücksetzen, nach dem Aktivieren über „Neuer Link“');
+
   const linkToken = tokenOf(link);
-  const cookies = [first, second, memberFirst, memberTotp, memberSecond];
-  const tokens = [linkToken, tokenOf(memberLink), secret, ...cookies.map((c) => c?.value)];
+  const cookies = [first, second, memberFirst, memberTotp, memberSecond, memberThird];
+  const links = [memberLink, resetLink, renewedLink].map(tokenOf);
+  const tokens = [linkToken, ...links, secret, ...cookies.map((c) => c?.value)];
   assert.ok(tokens.every((token) => typeof token === 'string' && token) && logs.length > 0);
   for (const file of logs) {
     const text = await readFile(file, 'utf8');
@@ -426,7 +515,7 @@ try {
       assert.ok(!text.includes(token), `Token im Log ${file}`);
     }
     // Nur als eigene Angabe: Sechs Ziffern kommen zufällig auch in Zeitstempeln vor.
-    for (const code of [wrongCode, setupCode, loginCode]) {
+    for (const code of [wrongCode, setupCode, loginCode, resetCode]) {
       assert.doesNotMatch(text, new RegExp(`(?<![\\w.-])${code}(?!\\w)`), `Code im Log ${file}`);
     }
   }

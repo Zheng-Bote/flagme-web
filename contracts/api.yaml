@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FlagMe API
-  version: 0.7.0
+  version: 0.8.0
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -648,6 +648,70 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Envelope'
+  /api/v1/accounts/{accountId}/reset-factors:
+    post:
+      operationId: resetFactors
+      summary: Verlorene Faktoren zurücksetzen; löscht alle Passkeys, TOTP und Sessions des Kontos und verlangt die Berechtigung `user.manage`
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/AccountId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FactorsResetRequest'
+      responses:
+        '200':
+          description: Konto nach dem Zurücksetzen und, wenn es aktiv ist, sein neuer Einrichtungslink; er erscheint nur in dieser Antwort
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FactorsResetResponse'
+        '400':
+          description: '`INVALID_REQUEST`, Anfrage unlesbar'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '401':
+          description: '`UNAUTHENTICATED`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '403':
+          description: '`FORBIDDEN`, die Berechtigung fehlt'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '404':
+          description: '`NOT_FOUND`, Konto unbekannt'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '409':
+          description: '`CHANGE_NOT_ALLOWED`, eigenes Konto oder Konto ohne Passkey'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '500':
+          description: '`INTERNAL_ERROR`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '503':
+          description: '`SERVICE_UNAVAILABLE`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
   /api/v1/groups:
     get:
       operationId: listGroups
@@ -1094,6 +1158,26 @@ components:
           $ref: '#/components/schemas/Account'
         setupLink:
           $ref: '#/components/schemas/SetupLink'
+    FactorsResetRequest:
+      type: object
+      description: Leeres Objekt; der Inhaltstyp JSON hält fremde Formulare ab.
+      additionalProperties: false
+    FactorsReset:
+      type: object
+      required: [account]
+      properties:
+        account:
+          $ref: '#/components/schemas/Account'
+        setupLink:
+          description: Fehlt genau dann, wenn das Konto nicht aktiv ist
+          $ref: '#/components/schemas/SetupLink'
+    FactorsResetResponse:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/FactorsReset'
     AccountCreatedResponse:
       allOf:
         - $ref: '#/components/schemas/Envelope'

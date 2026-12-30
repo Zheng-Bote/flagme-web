@@ -10,6 +10,7 @@ export type SetupLink = components['schemas']['SetupLink'];
 export type NewAccount = components['schemas']['AccountCreateRequest'];
 export type AccountChange = components['schemas']['AccountUpdateRequest'];
 export type AccountCreated = components['schemas']['AccountCreated'];
+export type FactorsReset = components['schemas']['FactorsReset'];
 export type Role = components['schemas']['Role'];
 export type AccountStatus = components['schemas']['AccountStatus'];
 
@@ -115,6 +116,19 @@ function parseCreated(value: unknown): AccountCreated | null {
   return account && setupLink ? { account, setupLink } : null;
 }
 
+function parseReset(value: unknown): FactorsReset | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const account = parseAccount(value['account']);
+  if (account && value['setupLink'] === undefined) {
+    // Nur einem Konto, das nicht aktiv ist, darf der Link fehlen.
+    return account.status === 'active' ? null : { account };
+  }
+  return parseCreated(value);
+}
+
 function parseList<T>(value: unknown, parse: (item: unknown) => T | null): T[] | null {
   if (!Array.isArray(value)) {
     return null;
@@ -164,6 +178,12 @@ export class AccountsService {
   createSetupLink(id: string): Promise<Outcome<SetupLink>> {
     const url = `/api/v1/accounts/${encodeURIComponent(id)}/setup-link`;
     return this.request(this.post(url, {}), 201, parseSetupLink);
+  }
+
+  /** Löscht Passkeys, TOTP und Sessions; ein aktives Konto bekommt einen neuen Link. */
+  resetFactors(id: string): Promise<Outcome<FactorsReset>> {
+    const url = `/api/v1/accounts/${encodeURIComponent(id)}/reset-factors`;
+    return this.request(this.post(url, {}), 200, parseReset);
   }
 
   createGroup(name: string): Promise<Outcome<Group>> {

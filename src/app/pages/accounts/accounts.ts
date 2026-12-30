@@ -39,7 +39,7 @@ import {
 type PageState = 'loading' | 'ready' | 'unauthenticated' | 'forbidden' | 'unavailable';
 
 /** Wo eine Meldung hingehört. */
-type Place = 'create' | 'group' | 'list' | 'edit';
+type Place = 'create' | 'group' | 'list' | 'edit' | 'reset';
 
 @Component({
   selector: 'app-accounts-page',
@@ -73,6 +73,8 @@ export class AccountsPage {
   protected readonly offset = signal(0);
   protected readonly busy = signal(false);
   protected readonly editing = signal<string | null>(null);
+  /** Das Konto, für das die Rückfrage vor dem Zurücksetzen offen ist. */
+  protected readonly confirming = signal<string | null>(null);
   protected readonly error = signal<{ readonly place: Place; readonly text: string } | null>(null);
   protected readonly status = signal('');
   /** Direkt am Knopf zum Kopieren, nicht oben auf der Seite. */
@@ -113,6 +115,7 @@ export class AccountsPage {
 
   private readonly linkHeading = viewChild<ElementRef<HTMLElement>>('linkHeading');
   private readonly linkField = viewChild<ElementRef<HTMLInputElement>>('linkField');
+  private readonly resetHeading = viewChild<ElementRef<HTMLElement>>('resetHeading');
   private readonly listHeading = viewChild<ElementRef<HTMLElement>>('listHeading');
 
   constructor() {
@@ -201,7 +204,67 @@ export class AccountsPage {
 
     this.error.set(null);
     this.status.set('');
+    this.confirming.set(null);
     this.editing.set(account.id);
+  }
+
+  protected askReset(account: Account): void {
+    if (this.busy()) {
+      return;
+    }
+
+    this.error.set(null);
+    this.status.set('');
+    this.editing.set(null);
+    this.confirming.set(account.id);
+    this.focus(this.resetHeading);
+  }
+
+  protected cancelReset(account: Account): void {
+    if (!this.busy()) {
+      this.error.set(null);
+      this.confirming.set(null);
+      this.focusId(`reset-${account.id}`);
+    }
+  }
+
+  protected async resetFactors(account: Account): Promise<void> {
+    await this.run('reset', async () => {
+      const reset = await this.service.resetFactors(account.id);
+      if (reset.kind === 'not-allowed') {
+        // Schon zurückgesetzt, etwa weil eine Antwort verloren ging: Den Stand neu zeigen,
+        // dann steht „Neuer Link“ bereit.
+        this.confirming.set(null);
+        await this.load(this.offset(), 'list');
+        if (this.state() === 'ready') {
+          // Scheitert das Neuladen, zählt dessen Meldung: Die Zeile ist dann noch alt.
+          if (!this.error()) {
+            this.fail('list', reset);
+          }
+          this.focus(this.listHeading);
+        }
+        return;
+      }
+      if (reset.kind !== 'success') {
+        this.fail('reset', reset);
+        return;
+      }
+
+      const { account: updated, setupLink } = reset.value;
+      this.replace(updated);
+      this.confirming.set(null);
+      if (setupLink) {
+        this.show(updated, setupLink);
+        return;
+      }
+      if (this.link()?.accountId === account.id) {
+        this.link.set(null);
+      }
+      this.status.set(
+        `Die Faktoren von ${account.displayName} sind zurückgesetzt. Einen Einrichtungslink gibt es nach dem Aktivieren mit „Neuer Link“.`,
+      );
+      this.focusId(`edit-${account.id}`);
+    });
   }
 
   protected async save(account: Account, change: AccountChange): Promise<void> {
@@ -212,9 +275,7 @@ export class AccountsPage {
         return;
       }
 
-      this.accounts.update((accounts) =>
-        accounts.map((other) => (other.id === account.id ? updated.value : other)),
-      );
+      this.replace(updated.value);
       // Mit dem Status hat iam auch den offenen Link dieses Kontos ungültig gemacht.
       if (updated.value.status !== 'active' && this.link()?.accountId === account.id) {
         this.link.set(null);
@@ -234,10 +295,18 @@ export class AccountsPage {
   private stopEditing(account: Account): void {
     this.error.set(null);
     this.editing.set(null);
-    // Der Knopf, mit dem es begann, erscheint erst nach dem nächsten Zeichnen wieder.
-    afterNextRender(() => document.getElementById(`edit-${account.id}`)?.focus(), {
-      injector: this.injector,
-    });
+    this.focusId(`edit-${account.id}`);
+  }
+
+  private replace(account: Account): void {
+    this.accounts.update((accounts) =>
+      accounts.map((other) => (other.id === account.id ? account : other)),
+    );
+  }
+
+  /** Der Knopf, mit dem es begann, erscheint erst nach dem nächsten Zeichnen wieder. */
+  private focusId(id: string): void {
+    afterNextRender(() => document.getElementById(id)?.focus(), { injector: this.injector });
   }
 
   protected async createGroup(): Promise<void> {
@@ -303,6 +372,9 @@ export class AccountsPage {
     if (place !== 'edit') {
       this.editing.set(null);
     }
+    if (place !== 'reset') {
+      this.confirming.set(null);
+    }
     try {
       await action();
     } finally {
@@ -347,6 +419,7 @@ export class AccountsPage {
     this.groups.set([]);
     this.link.set(null);
     this.editing.set(null);
+    this.confirming.set(null);
     this.state.set(
       failed.kind === 'unauthenticated' || failed.kind === 'forbidden'
         ? failed.kind

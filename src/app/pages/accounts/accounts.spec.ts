@@ -49,6 +49,7 @@ describe('AccountsPage', () => {
     create: vi.fn<AccountsService['create']>(),
     update: vi.fn<AccountsService['update']>(),
     createSetupLink: vi.fn<AccountsService['createSetupLink']>(),
+    resetFactors: vi.fn<AccountsService['resetFactors']>(),
     createGroup: vi.fn<AccountsService['createGroup']>(),
   };
   let fixture: ComponentFixture<AccountsPage>;
@@ -349,6 +350,119 @@ describe('AccountsPage', () => {
       expect(element.querySelector('li, form, input')).toBeNull();
       element.remove();
     }
+  });
+
+  describe('resetting factors', () => {
+    const BEN: Account = {
+      ...EVA,
+      id: 'a-3',
+      userName: 'ben',
+      displayName: 'Ben',
+      hasPasskey: true,
+    };
+    const ASK = 'Faktoren zurücksetzen für Ben';
+    const YES = 'Ja, zurücksetzen';
+
+    beforeEach(() => service.list.mockResolvedValue(page([ADMIN, EVA, BEN])));
+
+    it('is offered only for others with a passkey', async () => {
+      await show();
+      expect(button(ASK)).toBeDefined();
+      expect(button('Faktoren zurücksetzen für Chefin')).toBeUndefined();
+      expect(button('Faktoren zurücksetzen für Eva')).toBeUndefined();
+    });
+
+    it('asks first and sends nothing when cancelled', async () => {
+      await show();
+      await click(ASK);
+      expect(document.activeElement?.textContent).toContain('Faktoren von Ben zurücksetzen?');
+      expect(text()).toContain('Das lässt sich nicht rückgängig machen.');
+      expect(button('Ben bearbeiten')).toBeUndefined();
+      await click('Abbrechen');
+      expect(service.resetFactors).not.toHaveBeenCalled();
+      expect(button(YES)).toBeUndefined();
+      expect(document.activeElement).toBe(button(ASK));
+
+      // Eine andere Aktion beendet die Rückfrage.
+      await click(ASK);
+      await click('Eva bearbeiten');
+      expect(button(YES)).toBeUndefined();
+      expect(service.resetFactors).not.toHaveBeenCalled();
+    });
+
+    it('shows the new link once', async () => {
+      service.resetFactors.mockResolvedValue({
+        kind: 'success',
+        value: { account: { ...BEN, hasPasskey: false }, setupLink: LINK },
+      });
+      await show();
+      await click(ASK);
+      await click(YES);
+      expect(service.resetFactors).toHaveBeenCalledExactlyOnceWith(BEN.id);
+      expect(element.querySelector<HTMLInputElement>('input[readonly]')?.value).toBe(LINK.url);
+      expect(document.activeElement?.textContent).toContain('Einrichtungslink für Ben');
+      expect(button(ASK)).toBeUndefined();
+      expect(button('Neuer Link für Ben')).toBeDefined();
+      await click('Schließen');
+      expect(element.innerHTML).not.toContain('geheim');
+    });
+
+    it('explains where the link of an inactive account comes from', async () => {
+      const locked: Account = { ...BEN, status: 'locked' };
+      service.list.mockResolvedValue(page([ADMIN, locked]));
+      service.resetFactors.mockResolvedValue({
+        kind: 'success',
+        value: { account: { ...locked, hasPasskey: false } },
+      });
+      await show();
+      await click(ASK);
+      expect(text()).toContain('erst, wenn das Konto wieder aktiv ist');
+      await click(YES);
+      expect(element.querySelector('input[readonly]')).toBeNull();
+      expect(element.querySelector('[role=status]')?.textContent).toContain('nach dem Aktivieren');
+      expect(document.activeElement).toBe(button('Ben bearbeiten'));
+      expect(button(ASK)).toBeUndefined();
+    });
+
+    it('sends one request at a time and stays open after an outage', async () => {
+      let finish!: (value: Outcome<never>) => void;
+      service.resetFactors.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+      await show();
+      await click(ASK);
+      await click(YES);
+      await click(YES);
+      await click('Abbrechen');
+      expect(service.resetFactors).toHaveBeenCalledOnce();
+      expect(button(YES)).toBeDefined();
+      finish({ kind: 'unavailable' });
+      await settle();
+      expect(element.querySelector('[data-account=ben] [role=alert]')?.textContent).toBe(
+        'Der Dienst ist gerade nicht erreichbar.',
+      );
+      expect(button(YES)).toBeDefined();
+    });
+
+    it('shows the current state when there was nothing left to reset', async () => {
+      service.resetFactors.mockResolvedValue({ kind: 'not-allowed' });
+      await show();
+      service.list.mockResolvedValue(page([ADMIN, { ...BEN, hasPasskey: false }]));
+      await click(ASK);
+      await click(YES);
+      expect(alert()).toBe('Diese Änderung ist für dieses Konto nicht erlaubt.');
+      expect(button('Neuer Link für Ben')).toBeDefined();
+      expect(button(YES)).toBeUndefined();
+    });
+
+    it('reports the outage when the current state cannot be loaded', async () => {
+      service.resetFactors.mockResolvedValue({ kind: 'not-allowed' });
+      await show();
+      service.list.mockResolvedValue({ kind: 'unavailable' });
+      await click(ASK);
+      await click(YES);
+      expect(alert()).toBe('Der Dienst ist gerade nicht erreichbar.');
+      expect(text()).not.toContain('nicht erlaubt');
+      expect(button(ASK)).toBeDefined();
+    });
   });
 
   it('creates a group and offers it at once', async () => {
