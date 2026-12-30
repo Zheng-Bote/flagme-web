@@ -100,6 +100,22 @@ describe('AccountsService', () => {
         data: LINK,
       },
       {
+        call: () => service.resetFactors(ID),
+        url: `/api/v1/accounts/${ID}/reset-factors`,
+        method: 'POST',
+        body: {},
+        status: 200,
+        data: { account: ACCOUNT, setupLink: LINK },
+      },
+      {
+        call: () => service.resetFactors(ID),
+        url: `/api/v1/accounts/${ID}/reset-factors`,
+        method: 'POST',
+        body: {},
+        status: 200,
+        data: { account: { ...ACCOUNT, status: 'locked' } },
+      },
+      {
         call: () => service.createGroup('Familie'),
         url: '/api/v1/groups',
         method: 'POST',
@@ -135,6 +151,19 @@ describe('AccountsService', () => {
         .expectOne(`/api/v1/accounts/${ID}`)
         .flush(envelope(null, code, status), { status, statusText: 'Fehler' });
       expect(await result).toEqual({ kind });
+    }
+  });
+
+  it('never hides that the link of an active account is missing', async () => {
+    for (const data of [
+      { account: ACCOUNT },
+      { account: ACCOUNT, setupLink: null },
+      { account: { ...ACCOUNT, status: 'locked' }, setupLink: { url: '' } },
+      { setupLink: LINK },
+    ]) {
+      const result = service.resetFactors(ID);
+      http.expectOne(`/api/v1/accounts/${ID}/reset-factors`).flush(envelope(data));
+      expect(await result).toEqual({ kind: 'unavailable' });
     }
   });
 

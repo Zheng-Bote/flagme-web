@@ -96,7 +96,54 @@
                   @if (account.groupIds.length > 0) {
                     <p class="text-sm text-muted-foreground">Gruppen: {{ groupsOf(account) }}</p>
                   }
-                  @if (canManage()) {
+                  @if (confirming() === account.id) {
+                    <div
+                      role="group"
+                      class="flex flex-col gap-3 rounded-md border border-destructive p-4"
+                      [attr.aria-labelledby]="'reset-title-' + account.id"
+                    >
+                      <h3
+                        #resetHeading
+                        tabindex="-1"
+                        class="text-sm font-semibold"
+                        [id]="'reset-title-' + account.id"
+                        [attr.aria-describedby]="'reset-text-' + account.id"
+                      >
+                        Faktoren von {{ account.displayName }} zurücksetzen?
+                      </h3>
+                      <p class="text-sm" [id]="'reset-text-' + account.id">
+                        Alle Passkeys und TOTP werden gelöscht, und das Konto wird überall
+                        abgemeldet. Das lässt sich nicht rückgängig machen.
+                        @if (account.status === 'active') {
+                          Du bekommst danach einen neuen Einrichtungslink zum Weitergeben.
+                        } @else {
+                          Einen neuen Einrichtungslink gibt es erst, wenn das Konto wieder aktiv
+                          ist.
+                        }
+                      </p>
+                      @if (errorAt('reset'); as text) {
+                        <p role="alert" class="text-sm text-destructive">{{ text }}</p>
+                      }
+                      <div class="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          [class]="primaryButton"
+                          [attr.aria-disabled]="busy() || null"
+                          (click)="resetFactors(account)"
+                        >
+                          Ja, zurücksetzen
+                        </button>
+                        <button
+                          type="button"
+                          [class]="secondaryButton"
+                          [attr.aria-disabled]="busy() || null"
+                          (click)="cancelReset(account)"
+                        >
+                          Abbrechen
+                        </button>
+                      </div>
+                    </div>
+                  } @else if (canManage()) {
                     <div class="flex flex-wrap gap-2">
                       <button
                         type="button"
@@ -117,6 +164,18 @@
                           (click)="renewLink(account)"
                         >
                           Neuer Link
+                        </button>
+                      }
+                      @if (account.hasPasskey && account.id !== ownId()) {
+                        <button
+                          type="button"
+                          [id]="'reset-' + account.id"
+                          [class]="secondaryButton"
+                          [attr.aria-disabled]="busy() || null"
+                          [attr.aria-label]="'Faktoren zurücksetzen für ' + account.displayName"
+                          (click)="askReset(account)"
+                        >
+                          Faktoren zurücksetzen
                         </button>
                       }
                     </div>

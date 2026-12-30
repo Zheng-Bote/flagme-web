@@ -226,6 +226,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/accounts/{accountId}/reset-factors': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Verlorene Faktoren zurücksetzen; löscht alle Passkeys, TOTP und Sessions des Kontos und verlangt die Berechtigung `user.manage` */
+    post: operations['resetFactors'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/groups': {
     parameters: {
       query?: never;
@@ -420,6 +437,16 @@ export interface components {
     AccountCreated: {
       account: components['schemas']['Account'];
       setupLink: components['schemas']['SetupLink'];
+    };
+    /** @description Leeres Objekt; der Inhaltstyp JSON hält fremde Formulare ab. */
+    FactorsResetRequest: Record<string, never>;
+    FactorsReset: {
+      account: components['schemas']['Account'];
+      /** @description Fehlt genau dann, wenn das Konto nicht aktiv ist */
+      setupLink?: components['schemas']['SetupLink'];
+    };
+    FactorsResetResponse: components['schemas']['Envelope'] & {
+      data?: components['schemas']['FactorsReset'];
     };
     AccountCreatedResponse: components['schemas']['Envelope'] & {
       data?: components['schemas']['AccountCreated'];
@@ -1340,6 +1367,98 @@ export interface operations {
         };
       };
       /** @description `CHANGE_NOT_ALLOWED`, Konto hat schon einen Passkey oder ist nicht aktiv */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `INTERNAL_ERROR` */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `SERVICE_UNAVAILABLE` */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+    };
+  };
+  resetFactors: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
+        'X-Request-ID'?: components['parameters']['RequestId'];
+      };
+      path: {
+        accountId: components['parameters']['AccountId'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FactorsResetRequest'];
+      };
+    };
+    responses: {
+      /** @description Konto nach dem Zurücksetzen und, wenn es aktiv ist, sein neuer Einrichtungslink; er erscheint nur in dieser Antwort */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FactorsResetResponse'];
+        };
+      };
+      /** @description `INVALID_REQUEST`, Anfrage unlesbar */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `UNAUTHENTICATED` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `FORBIDDEN`, die Berechtigung fehlt */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `NOT_FOUND`, Konto unbekannt */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `CHANGE_NOT_ALLOWED`, eigenes Konto oder Konto ohne Passkey */
       409: {
         headers: {
           [name: string]: unknown;
