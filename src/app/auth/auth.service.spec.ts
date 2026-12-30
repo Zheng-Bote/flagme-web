@@ -1,5 +1,9 @@
 import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import {
+  HttpTestingController,
+  type TestRequest,
+  provideHttpClientTesting,
+} from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiCode } from '../api/envelope';
@@ -339,6 +343,107 @@ describe('AuthService', () => {
     request.flush(envelope({ userId: USER_ID }));
 
     expect(await resultPromise).toEqual({ kind: 'authenticated', userId: USER_ID });
+  });
+
+  it('knows the permissions from me and forgets them after 401 or logout', async () => {
+    const know = async (): Promise<void> => {
+      const known = service.me();
+      http
+        .expectOne('/api/v1/me')
+        .flush(envelope({ userId: USER_ID, permissions: ['user.read', 7] }));
+      await known;
+      expect(service.can('user.read')).toBe(true);
+      expect(service.can('user.manage')).toBe(false);
+    };
+
+    expect(service.can('user.read')).toBe(false);
+    await know();
+    const gone = service.me();
+    http
+      .expectOne('/api/v1/me')
+      .flush(envelope(null, 'UNAUTHENTICATED', 401), { status: 401, statusText: 'Unauthorized' });
+    await gone;
+    expect(service.can('user.read')).toBe(false);
+
+    await know();
+    const logout = service.logout();
+    http.expectOne('/api/v1/logout').flush(envelope(null));
+    await logout;
+    expect(service.account()).toBeNull();
+  });
+
+  it('shares one request between simultaneous questions', async () => {
+    const both = Promise.all([service.me(), service.me()]);
+    http.expectOne('/api/v1/me').flush(envelope({ userId: USER_ID }));
+    expect(await both).toHaveLength(2);
+
+    void service.me();
+    http.expectOne('/api/v1/me');
+  });
+
+  it('does not let an older answer undo a logout', async () => {
+    const known = service.me();
+    http.expectOne('/api/v1/me').flush(envelope({ userId: USER_ID, permissions: ['user.read'] }));
+    await known;
+
+    const slow = service.me();
+    const pending = http.expectOne('/api/v1/me');
+    const logout = service.logout();
+    http.expectOne('/api/v1/logout').flush(envelope(null));
+    await logout;
+    pending.flush(envelope({ userId: USER_ID, permissions: ['user.read'] }));
+    await slow;
+    expect(service.can('user.read')).toBe(false);
+  });
+
+  it('asks again after setup, login and logout instead of sharing an older question', async () => {
+    installWebAuthn();
+    credentials.create.mockResolvedValue(makeCredential().credential);
+    credentials.get.mockResolvedValue(makeCredential().credential);
+    const signIn = async (path: string, result: Promise<unknown>): Promise<void> => {
+      http
+        .expectOne(`/api/v1/${path}/start`)
+        .flush(envelope({ ceremonyId: CEREMONY_ID, options: { challenge: 'abc' } }));
+      await tick();
+      http.expectOne(`/api/v1/${path}/finish`).flush(envelope({ userId: USER_ID }));
+      expect(await result).toEqual({ kind: 'success', userId: USER_ID });
+    };
+    const signOut = async (): Promise<void> => {
+      const result = service.logout();
+      http.expectOne('/api/v1/logout').flush(envelope(null));
+      expect(await result).toEqual({ kind: 'success' });
+    };
+    const authenticated = { kind: 'authenticated', userId: USER_ID };
+    const unauthenticated = { kind: 'unauthenticated' };
+
+    for (const [change, before, after] of [
+      [() => signIn('setup', service.setup('token')), unauthenticated, authenticated],
+      [signOut, authenticated, unauthenticated],
+      [() => signIn('login', service.login()), unauthenticated, authenticated],
+    ] as const) {
+      const answer = (request: TestRequest, outcome: { kind: string }): void =>
+        outcome.kind === 'authenticated'
+          ? request.flush(envelope({ userId: USER_ID }))
+          : request.flush(envelope(null, 'UNAUTHENTICATED', 401), {
+              status: 401,
+              statusText: 'Unauthorized',
+            });
+
+      const older = service.me();
+      const olderRequest = http.expectOne('/api/v1/me');
+      await change();
+      const newer = service.me();
+      const newerRequest = http.expectOne('/api/v1/me');
+
+      answer(olderRequest, before);
+      expect(await older).toEqual(before);
+      // Die ältere Antwort beendet die neuere Frage nicht: Sie wird weiter geteilt.
+      const shared = service.me();
+      http.expectNone('/api/v1/me');
+      answer(newerRequest, after);
+      expect(await newer).toEqual(after);
+      expect(await shared).toEqual(after);
+    }
   });
 
   it('returns unauthenticated for 401 from me', async () => {
