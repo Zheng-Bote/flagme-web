@@ -1,0 +1,43 @@
+<form class="flex flex-col gap-4" [formGroup]="form" (ngSubmit)="save()">
+  <h3 #heading tabindex="-1" class="text-sm font-semibold">
+    {{ account().displayName }} bearbeiten
+  </h3>
+  @if (own()) {
+    <p class="text-sm text-muted-foreground">
+      Deine eigene Rolle und deinen eigenen Status kann nur ein anderer Admin ändern.
+    </p>
+  }
+  <label class="flex flex-col gap-1 text-sm font-medium">
+    Rolle
+    <select formControlName="role" [class]="field">
+      @for (role of roles; track role) {
+        <option [value]="role">{{ roleLabels[role] }}</option>
+      }
+    </select>
+  </label>
+  <label class="flex flex-col gap-1 text-sm font-medium">
+    Status
+    <select formControlName="status" [class]="field">
+      @for (status of statuses; track status) {
+        <option [value]="status">{{ statusLabels[status] }}</option>
+      }
+    </select>
+  </label>
+  <app-group-picker [groups]="groups()" [(selected)]="groupIds" />
+  @if (error()) {
+    <p role="alert" class="text-sm text-destructive">{{ error() }}</p>
+  }
+  <div class="flex flex-wrap gap-2">
+    <button type="submit" [class]="primaryButton" [attr.aria-disabled]="busy() || null">
+      Speichern
+    </button>
+    <button
+      type="button"
+      [class]="secondaryButton"
+      [attr.aria-disabled]="busy() || null"
+      (click)="cancelled.emit()"
+    >
+      Abbrechen
+    </button>
+  </div>
+</form>

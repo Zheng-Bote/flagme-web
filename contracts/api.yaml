@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FlagMe API
-  version: 0.5.0
+  version: 0.6.0
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -301,6 +301,293 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Envelope'
+    post:
+      operationId: createAccount
+      summary: Konto anlegen; verlangt die Berechtigung `user.manage`
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountCreateRequest'
+      responses:
+        '201':
+          description: Konto und sein Einrichtungslink; der Link erscheint nur in dieser Antwort
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountCreatedResponse'
+        '400':
+          description: '`INVALID_REQUEST`, Name, Rolle oder Gruppe ungültig'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '401':
+          description: '`UNAUTHENTICATED`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '403':
+          description: '`FORBIDDEN`, die Berechtigung fehlt'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '409':
+          description: '`USER_NAME_TAKEN`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '500':
+          description: '`INTERNAL_ERROR`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '503':
+          description: '`SERVICE_UNAVAILABLE`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+  /api/v1/accounts/{accountId}:
+    patch:
+      operationId: updateAccount
+      summary: Rolle, Status oder Gruppen ändern, ganz oder gar nicht; verlangt die Berechtigung `user.manage`
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/AccountId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountUpdateRequest'
+      responses:
+        '200':
+          description: Konto nach der Änderung; ein unveränderter Wert ist kein Fehler
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountResponse'
+        '400':
+          description: '`INVALID_REQUEST`, Rolle, Status oder Gruppe ungültig oder kein Feld angegeben'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '401':
+          description: '`UNAUTHENTICATED`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '403':
+          description: '`FORBIDDEN`, die Berechtigung fehlt'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '404':
+          description: '`NOT_FOUND`, Konto unbekannt'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '409':
+          description: '`CHANGE_NOT_ALLOWED`, eigene Rolle, eigener Status oder Rolle des ersten Admins'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '500':
+          description: '`INTERNAL_ERROR`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '503':
+          description: '`SERVICE_UNAVAILABLE`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+  /api/v1/accounts/{accountId}/setup-link:
+    post:
+      operationId: createSetupLink
+      summary: Neuer Einrichtungslink, der alte gilt nicht mehr; verlangt die Berechtigung `user.manage`
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/AccountId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetupLinkRequest'
+      responses:
+        '201':
+          description: Link; er erscheint nur in dieser Antwort
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetupLinkResponse'
+        '400':
+          description: '`INVALID_REQUEST`, Anfrage unlesbar'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '401':
+          description: '`UNAUTHENTICATED`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '403':
+          description: '`FORBIDDEN`, die Berechtigung fehlt'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '404':
+          description: '`NOT_FOUND`, Konto unbekannt'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '409':
+          description: '`CHANGE_NOT_ALLOWED`, Konto hat schon einen Passkey oder ist nicht aktiv'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '500':
+          description: '`INTERNAL_ERROR`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '503':
+          description: '`SERVICE_UNAVAILABLE`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+  /api/v1/groups:
+    get:
+      operationId: listGroups
+      summary: Alle Gruppen, sortiert nach Name; verlangt die Berechtigung `user.read`
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Gruppen
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupsResponse'
+        '400':
+          description: '`INVALID_REQUEST`, `limit` oder `offset` ungültig'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '401':
+          description: '`UNAUTHENTICATED`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '403':
+          description: '`FORBIDDEN`, die Berechtigung fehlt'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '500':
+          description: '`INTERNAL_ERROR`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '503':
+          description: '`SERVICE_UNAVAILABLE`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+    post:
+      operationId: createGroup
+      summary: Gruppe anlegen; verlangt die Berechtigung `user.manage`
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GroupCreateRequest'
+      responses:
+        '201':
+          description: Gruppe
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupResponse'
+        '400':
+          description: '`INVALID_REQUEST`, Name ungültig'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '401':
+          description: '`UNAUTHENTICATED`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '403':
+          description: '`FORBIDDEN`, die Berechtigung fehlt'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '409':
+          description: '`GROUP_NAME_TAKEN`, ohne Unterschied zwischen Groß und Klein'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '500':
+          description: '`INTERNAL_ERROR`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '503':
+          description: '`SERVICE_UNAVAILABLE`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
 components:
   securitySchemes:
     session:
@@ -313,6 +600,13 @@ components:
       in: header
       required: false
       description: Eine gültige UUID wird übernommen, sonst vergibt die api eine neue.
+      schema:
+        type: string
+        format: uuid
+    AccountId:
+      name: accountId
+      in: path
+      required: true
       schema:
         type: string
         format: uuid
@@ -351,6 +645,9 @@ components:
         - SETUP_FAILED
         - LOGIN_FAILED
         - SERVICE_UNAVAILABLE
+        - USER_NAME_TAKEN
+        - GROUP_NAME_TAKEN
+        - CHANGE_NOT_ALLOWED
     Meta:
       type: object
       required: [timestamp, version]
@@ -454,11 +751,16 @@ components:
               $ref: '#/components/schemas/Ceremony'
     Me:
       type: object
-      required: [userId]
+      required: [userId, permissions]
       properties:
         userId:
           type: string
           format: uuid
+        permissions:
+          type: array
+          description: Namen aus `contracts/permissions`, nur zum Ausblenden in der Oberfläche; ein unbekannter erlaubt nichts
+          items:
+            type: string
     MeResponse:
       allOf:
         - $ref: '#/components/schemas/Envelope'
@@ -466,9 +768,15 @@ components:
           properties:
             data:
               $ref: '#/components/schemas/Me'
+    AccountStatus:
+      type: string
+      enum: [active, disabled, locked]
+    Role:
+      type: string
+      enum: [viewer, editor, admin]
     Account:
       type: object
-      required: [id, userName, displayName, status, role]
+      required: [id, userName, displayName, status, role, groupIds, hasPasskey]
       properties:
         id:
           type: string
@@ -478,11 +786,17 @@ components:
         displayName:
           type: string
         status:
-          type: string
-          enum: [active, disabled, locked]
+          $ref: '#/components/schemas/AccountStatus'
         role:
-          type: string
-          enum: [viewer, editor, admin]
+          $ref: '#/components/schemas/Role'
+        groupIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        hasPasskey:
+          type: boolean
+          description: Ohne Passkey braucht das Konto einen Einrichtungslink
     AccountsResponse:
       allOf:
         - $ref: '#/components/schemas/Envelope'
@@ -496,3 +810,123 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/Account'
+    AccountResponse:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/Account'
+    AccountCreateRequest:
+      type: object
+      required: [userName, displayName, role, groupIds]
+      additionalProperties: false
+      properties:
+        userName:
+          type: string
+          pattern: '^[a-z0-9._-]{1,64}$'
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Ohne Steuerzeichen und ohne Leerraum am Rand
+        role:
+          $ref: '#/components/schemas/Role'
+        groupIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+    AccountUpdateRequest:
+      type: object
+      description: Was fehlt, bleibt wie es ist.
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        role:
+          $ref: '#/components/schemas/Role'
+        status:
+          $ref: '#/components/schemas/AccountStatus'
+        groupIds:
+          type: array
+          description: Alle Gruppen des Kontos nach der Änderung
+          items:
+            type: string
+            format: uuid
+    SetupLinkRequest:
+      type: object
+      description: Leeres Objekt; der Inhaltstyp JSON hält fremde Formulare ab.
+      additionalProperties: false
+    SetupLink:
+      type: object
+      required: [url, expiresAt]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: Geheim; gilt einmal und bis `expiresAt`
+        expiresAt:
+          type: string
+          format: date-time
+          description: UTC, RFC 3339
+    SetupLinkResponse:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/SetupLink'
+    AccountCreated:
+      type: object
+      required: [account, setupLink]
+      properties:
+        account:
+          $ref: '#/components/schemas/Account'
+        setupLink:
+          $ref: '#/components/schemas/SetupLink'
+    AccountCreatedResponse:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/AccountCreated'
+    Group:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    GroupCreateRequest:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Ohne Steuerzeichen und ohne Leerraum am Rand
+    GroupResponse:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/Group'
+    GroupsResponse:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            meta:
+              allOf:
+                - $ref: '#/components/schemas/Meta'
+              required: [count, limit, offset]
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Group'

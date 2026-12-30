@@ -19,6 +19,15 @@
       >
         Status
       </a>
+      @if (auth.can('user.read')) {
+        <a
+          routerLink="/admin/accounts"
+          routerLinkActive="font-semibold text-foreground"
+          class="text-muted-foreground transition-colors hover:text-foreground"
+        >
+          Konten
+        </a>
+      }
     </nav>
   </header>
   <router-outlet />

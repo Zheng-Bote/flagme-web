@@ -1,0 +1,272 @@
+<main class="mx-auto flex max-w-3xl flex-col gap-6 p-6">
+  <h1 class="text-2xl font-semibold">Konten</h1>
+  @switch (state()) {
+    @case ('loading') {
+      <p role="status">Konten werden geladen …</p>
+    }
+    @case ('unauthenticated') {
+      <p role="alert">
+        Du bist nicht angemeldet. <a routerLink="/" class="underline">Zur Anmeldung</a>
+      </p>
+    }
+    @case ('forbidden') {
+      <p role="alert">Dafür fehlt dir die Berechtigung.</p>
+    }
+    @case ('unavailable') {
+      <p role="alert" class="text-destructive">Der Dienst ist gerade nicht erreichbar.</p>
+      <button type="button" class="self-start" [class]="primaryButton" (click)="start()">
+        Erneut versuchen
+      </button>
+    }
+    @case ('ready') {
+      <p role="status" class="min-h-5 text-sm">{{ status() }}</p>
+
+      @if (link(); as shown) {
+        <hlm-card>
+          <hlm-card-header>
+            <h2 #linkHeading hlmCardTitle tabindex="-1">Einrichtungslink für {{ shown.name }}</h2>
+            <p hlmCardDescription>
+              Der Link erscheint nur jetzt. Gib ihn selbst weiter; er gilt einmal und bis
+              {{ shown.link.expiresAt | date: 'dd.MM.yyyy HH:mm' }} Uhr.
+            </p>
+          </hlm-card-header>
+          <div hlmCardContent class="flex flex-col gap-4">
+            <label class="flex flex-col gap-1 text-sm font-medium">
+              Einrichtungslink
+              <input
+                #linkField
+                type="text"
+                readonly
+                class="font-mono"
+                [class]="field"
+                [value]="shown.link.url"
+              />
+            </label>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" [class]="primaryButton" (click)="copyLink(shown.link.url)">
+                Link kopieren
+              </button>
+              <button type="button" [class]="secondaryButton" (click)="closeLink()">
+                Schließen
+              </button>
+            </div>
+            <p role="status" class="min-h-5 text-sm">{{ copied() }}</p>
+          </div>
+        </hlm-card>
+      }
+
+      <hlm-card>
+        <hlm-card-header>
+          <h2 #listHeading hlmCardTitle tabindex="-1">Alle Konten</h2>
+          <p hlmCardDescription>{{ total() }} insgesamt</p>
+        </hlm-card-header>
+        <div hlmCardContent class="flex flex-col gap-4">
+          @if (errorAt('list'); as text) {
+            <p role="alert" class="text-sm text-destructive">{{ text }}</p>
+          }
+          <ul class="flex flex-col divide-y divide-border">
+            @for (account of accounts(); track account.id) {
+              <li class="flex flex-col gap-3 py-4" [attr.data-account]="account.userName">
+                @if (editing() === account.id) {
+                  <app-account-editor
+                    [account]="account"
+                    [groups]="groups()"
+                    [own]="account.id === ownId()"
+                    [busy]="busy()"
+                    [error]="errorAt('edit')"
+                    (saved)="save(account, $event)"
+                    (cancelled)="cancelEditing(account)"
+                  />
+                } @else {
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-medium">{{ account.displayName }}</span>
+                    <span class="font-mono text-sm text-muted-foreground">{{
+                      account.userName
+                    }}</span>
+                    <span hlmBadge variant="secondary">{{ roleLabels[account.role] }}</span>
+                    <span
+                      hlmBadge
+                      [variant]="account.status === 'active' ? 'outline' : 'destructive'"
+                      >{{ statusLabels[account.status] }}</span
+                    >
+                    @if (!account.hasPasskey) {
+                      <span hlmBadge variant="outline">Ohne Passkey</span>
+                    }
+                  </div>
+                  @if (account.groupIds.length > 0) {
+                    <p class="text-sm text-muted-foreground">Gruppen: {{ groupsOf(account) }}</p>
+                  }
+                  @if (canManage()) {
+                    <div class="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        [id]="'edit-' + account.id"
+                        [class]="secondaryButton"
+                        [attr.aria-disabled]="busy() || null"
+                        [attr.aria-label]="account.displayName + ' bearbeiten'"
+                        (click)="edit(account)"
+                      >
+                        Bearbeiten
+                      </button>
+                      @if (account.status === 'active' && !account.hasPasskey) {
+                        <button
+                          type="button"
+                          [class]="secondaryButton"
+                          [attr.aria-disabled]="busy() || null"
+                          [attr.aria-label]="'Neuer Link für ' + account.displayName"
+                          (click)="renewLink(account)"
+                        >
+                          Neuer Link
+                        </button>
+                      }
+                    </div>
+                  }
+                }
+              </li>
+            }
+          </ul>
+          @if (hasPrevious() || hasNext()) {
+            <nav aria-label="Seiten der Kontenliste" class="flex gap-2">
+              <button
+                type="button"
+                [class]="secondaryButton"
+                [disabled]="!hasPrevious()"
+                (click)="turnPage(-1)"
+              >
+                Zurück
+              </button>
+              <button
+                type="button"
+                [class]="secondaryButton"
+                [disabled]="!hasNext()"
+                (click)="turnPage(1)"
+              >
+                Weiter
+              </button>
+            </nav>
+          }
+        </div>
+      </hlm-card>
+
+      @if (canManage()) {
+        <hlm-card>
+          <hlm-card-header>
+            <h2 hlmCardTitle>Konto anlegen</h2>
+          </hlm-card-header>
+          <form
+            hlmCardContent
+            class="flex flex-col gap-4"
+            [formGroup]="accountForm"
+            (ngSubmit)="create()"
+          >
+            <div class="flex flex-col gap-1">
+              <label for="user-name" class="text-sm font-medium">Benutzername</label>
+              <input
+                id="user-name"
+                type="text"
+                formControlName="userName"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                aria-required="true"
+                aria-describedby="user-name-hint"
+                [attr.aria-invalid]="
+                  accountForm.controls.userName.touched && accountForm.controls.userName.invalid
+                    ? 'true'
+                    : null
+                "
+                [class]="field"
+              />
+              <p id="user-name-hint" class="text-sm text-muted-foreground">
+                1 bis 64 Zeichen: a–z, 0–9, Punkt, _ und -. Er lässt sich später nicht ändern.
+              </p>
+            </div>
+            <div class="flex flex-col gap-1">
+              <label for="display-name" class="text-sm font-medium">Anzeigename</label>
+              <input
+                id="display-name"
+                type="text"
+                formControlName="displayName"
+                autocomplete="off"
+                aria-required="true"
+                aria-describedby="display-name-hint"
+                [attr.aria-invalid]="
+                  accountForm.controls.displayName.touched &&
+                  accountForm.controls.displayName.invalid
+                    ? 'true'
+                    : null
+                "
+                [class]="field"
+              />
+              <p id="display-name-hint" class="text-sm text-muted-foreground">
+                Höchstens 100 Zeichen. Er lässt sich später nicht ändern.
+              </p>
+            </div>
+            <div class="flex flex-col gap-1">
+              <label for="new-role" class="text-sm font-medium">Rolle</label>
+              <select id="new-role" formControlName="role" [class]="field">
+                @for (role of roles; track role) {
+                  <option [value]="role">{{ roleLabels[role] }}</option>
+                }
+              </select>
+            </div>
+            <app-group-picker [groups]="groups()" [(selected)]="newGroupIds" />
+            @if (errorAt('create'); as text) {
+              <p role="alert" class="text-sm text-destructive">{{ text }}</p>
+            }
+            <button
+              type="submit"
+              class="self-start"
+              [class]="primaryButton"
+              [attr.aria-disabled]="busy() || null"
+            >
+              Konto anlegen
+            </button>
+          </form>
+        </hlm-card>
+      }
+
+      <hlm-card>
+        <hlm-card-header>
+          <h2 hlmCardTitle>Gruppen</h2>
+        </hlm-card-header>
+        <div hlmCardContent class="flex flex-col gap-4">
+          <ul class="flex flex-wrap gap-2">
+            @for (group of groups(); track group.id) {
+              <li hlmBadge variant="secondary">{{ group.name }}</li>
+            } @empty {
+              <li class="text-sm text-muted-foreground">Es gibt noch keine Gruppen.</li>
+            }
+          </ul>
+          @if (canManage()) {
+            <form class="flex flex-col gap-4" (submit)="$event.preventDefault(); createGroup()">
+              <div class="flex flex-col gap-1">
+                <label for="group-name" class="text-sm font-medium">Name der Gruppe</label>
+                <input
+                  id="group-name"
+                  type="text"
+                  autocomplete="off"
+                  aria-required="true"
+                  [attr.aria-invalid]="groupName.touched && groupName.invalid ? 'true' : null"
+                  [formControl]="groupName"
+                  [class]="field"
+                />
+              </div>
+              @if (errorAt('group'); as text) {
+                <p role="alert" class="text-sm text-destructive">{{ text }}</p>
+              }
+              <button
+                type="submit"
+                class="self-start"
+                [class]="primaryButton"
+                [attr.aria-disabled]="busy() || null"
+              >
+                Gruppe anlegen
+              </button>
+            </form>
+          }
+        </div>
+      </hlm-card>
+    }
+  }
+</main>

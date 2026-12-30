@@ -17,6 +17,9 @@ const ENVELOPE_CODES: Record<ApiCode, true> = {
   SETUP_FAILED: true,
   LOGIN_FAILED: true,
   SERVICE_UNAVAILABLE: true,
+  USER_NAME_TAKEN: true,
+  GROUP_NAME_TAKEN: true,
+  CHANGE_NOT_ALLOWED: true,
 };
 
 export function isRecord(value: unknown): value is Record<string, unknown> {

@@ -63,14 +63,26 @@ try {
   });
   let nextId = 0;
   const pending = new Map();
-  // Letzte X-Request-ID je Pfad, wie sie der Browser gesehen hat.
-  const requestIds = new Map();
+  // Alle Anfragen an die api, wie sie der Browser gesehen hat.
+  const requests = [];
   socket.onmessage = ({ data }) => {
-    const { id, result, error, method, params } = JSON.parse(data);
+    const { id, result, error, method, params, sessionId } = JSON.parse(data);
+    if (method === 'Network.requestWillBeSent') {
+      const path = new URL(params.request.url).pathname;
+      if (path.startsWith('/api/')) {
+        requests.push({
+          tab: sessionId,
+          id: params.requestId,
+          call: `${params.request.method} ${path}`,
+        });
+      }
+      return;
+    }
     if (method === 'Network.responseReceived') {
-      const { url, headers } = params.response;
+      const { headers } = params.response;
       const name = Object.keys(headers).find((h) => h.toLowerCase() === 'x-request-id');
-      requestIds.set(new URL(url).pathname, headers[name]);
+      const request = requests.find((r) => r.tab === sessionId && r.id === params.requestId);
+      if (request) request.requestId = headers[name];
       return;
     }
     if (!pending.has(id)) return;
@@ -86,54 +98,75 @@ try {
       socket.send(JSON.stringify({ id: nextId, method, params, sessionId }));
     });
 
-  const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
-  const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
-  const page = (method, params) => send(method, params, sessionId);
-  await page('Page.enable');
-  await page('Network.enable');
-  await page('WebAuthn.enable');
-  const { authenticatorId } = await page('WebAuthn.addVirtualAuthenticator', {
-    options: {
-      protocol: 'ctap2',
-      transport: 'usb',
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
-
-  const evaluate = async (expression) => {
-    const { result, exceptionDetails } = await page('Runtime.evaluate', {
-      expression,
-      awaitPromise: true,
-      returnByValue: true,
+  /** Ein Tab mit eigenem virtuellem Authenticator, in einem eigenen Profil auch mit eigenen Cookies. */
+  const openTab = async (browserContextId) => {
+    const { targetId } = await send('Target.createTarget', {
+      url: 'about:blank',
+      browserContextId,
     });
-    if (exceptionDetails) throw new Error(exceptionDetails.text);
-    return result.value;
-  };
-  const sees = (text) =>
-    until(`Text „${text}“`, () =>
-      evaluate(`document.body.innerText.includes(${JSON.stringify(text)})`),
-    );
-  const click = (text) =>
-    until(`Knopf „${text}“`, () =>
-      evaluate(`(() => {
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+    const page = (method, params) => send(method, params, sessionId);
+    await page('Page.enable');
+    await page('Network.enable');
+    await page('WebAuthn.enable');
+    const { authenticatorId } = await page('WebAuthn.addVirtualAuthenticator', {
+      options: {
+        protocol: 'ctap2',
+        transport: 'usb',
+        hasResidentKey: true,
+        hasUserVerification: true,
+        isUserVerified: true,
+        automaticPresenceSimulation: true,
+      },
+    });
+
+    const evaluate = async (expression) => {
+      const { result, exceptionDetails } = await page('Runtime.evaluate', {
+        expression,
+        awaitPromise: true,
+        returnByValue: true,
+        userGesture: true,
+      });
+      if (exceptionDetails) throw new Error(exceptionDetails.text);
+      return result.value;
+    };
+    const sees = (text) =>
+      until(`Text „${text}“`, () =>
+        evaluate(`document.body.innerText.includes(${JSON.stringify(text)})`),
+      );
+    const click = (text) =>
+      until(`Knopf „${text}“`, () =>
+        evaluate(`(() => {
         const button = [...document.querySelectorAll('button')]
-          .find((b) => b.innerText.trim() === ${JSON.stringify(text)} && !b.disabled);
+          .find((b) => (b.ariaLabel ?? b.innerText).trim() === ${JSON.stringify(text)} && !b.disabled);
         button?.click();
         return Boolean(button);
       })()`),
-    );
-  const open = async (url) => {
-    // Erst weg, sonst wäre ein Wechsel nur des Fragments kein neues Laden.
-    await page('Page.navigate', { url: 'about:blank' });
-    await page('Page.navigate', { url: String(url) });
+      );
+    const enter = async (selector, value) =>
+      assert.ok(
+        await evaluate(`(() => {
+        const field = document.querySelector(${JSON.stringify(selector)});
+        if (!field) return false;
+        field.value = ${JSON.stringify(value)};
+        field.dispatchEvent(new Event(field.matches('select') ? 'change' : 'input', { bubbles: true }));
+        return true;
+      })()`),
+        `Feld ${selector} fehlt`,
+      );
+    const open = async (url) => {
+      // Erst weg, sonst wäre ein Wechsel nur des Fragments kein neues Laden.
+      await page('Page.navigate', { url: 'about:blank' });
+      await page('Page.navigate', { url: String(url) });
+    };
+    const sessionCookie = async () =>
+      (await page('Network.getCookies', { urls: [link.origin] })).cookies.find(
+        (c) => c.name === COOKIE,
+      );
+    return { page, authenticatorId, evaluate, sees, click, enter, open, sessionCookie, sessionId };
   };
-  const sessionCookie = async () =>
-    (await page('Network.getCookies', { urls: [link.origin] })).cookies.find(
-      (c) => c.name === COOKIE,
-    );
+  const { page, authenticatorId, evaluate, sees, click, enter, open, sessionCookie } =
+    await openTab();
   const me = async (token) => {
     const response = await fetch(new URL('/api/v1/me', link), {
       headers: { cookie: `${COOKIE}=${token}` },
@@ -166,12 +199,13 @@ try {
   assert.equal(credentials[0].isResidentCredential, true);
   const accountId = before.body.data.userId;
   const events = [{ kind: 'bootstrap', accountId, requestId: null }];
-  const happened = (path, ...kinds) => {
-    const requestId = requestIds.get(path);
-    assert.ok(requestId, `keine X-Request-ID von ${path}`);
-    events.push(...kinds.map((kind) => ({ kind, accountId, requestId })));
+  /** Die letzte Anfrage dieses Aufrufs war erfolgreich und hat genau diese Einträge hinterlassen. */
+  const happened = (call, ...entries) => {
+    const requestId = requests.findLast((r) => r.call === call)?.requestId;
+    assert.ok(requestId, `keine X-Request-ID von ${call}`);
+    events.push(...entries.map((entry) => ({ accountId, requestId, ...entry })));
   };
-  happened('/api/v1/setup/finish', 'passkey_registered', 'signed_in');
+  happened('POST /api/v1/setup/finish', { kind: 'passkey_registered' }, { kind: 'signed_in' });
   step('Passkey eingerichtet und angemeldet');
 
   await click('Abmelden');
@@ -181,7 +215,7 @@ try {
   assert.equal(await sessionCookie(), undefined);
   const after = await me(first.value);
   assert.deepEqual([after.status, after.body.code], [401, 'UNAUTHENTICATED']);
-  happened('/api/v1/logout', 'signed_out');
+  happened('POST /api/v1/logout', { kind: 'signed_out' });
   step('abgemeldet, altes Cookie gilt nicht mehr');
 
   await click('Mit Passkey anmelden');
@@ -189,7 +223,7 @@ try {
   const second = await sessionCookie();
   assert.notEqual(second.value, first.value);
   assert.equal((await me(second.value)).body.data.userId, accountId);
-  happened('/api/v1/login/finish', 'signed_in');
+  happened('POST /api/v1/login/finish', { kind: 'signed_in' });
   step('mit demselben Passkey wieder angemeldet');
 
   await open(link);
@@ -209,11 +243,121 @@ try {
   assert.equal(await evaluate('location.hash'), '');
   step('neuer Link im selben Tab wird angenommen, Token verschwindet wieder');
 
-  const linkToken = new URLSearchParams(link.hash.slice(1)).get('token');
-  assert.ok(linkToken && logs.length > 0);
+  const tokenOf = (url) => new URLSearchParams(new URL(url).hash.slice(1)).get('token');
+  const get = async (path) => {
+    const response = await fetch(new URL(path, link), {
+      headers: { cookie: `${COOKIE}=${second.value}` },
+    });
+    assert.equal(response.status, 200);
+    return (await response.json()).data;
+  };
+
+  await open(link.origin);
+  await until('Menüpunkt Konten', () =>
+    evaluate(`(() => {
+      const entry = document.querySelector('nav a[href="/admin/accounts"]');
+      entry?.click();
+      return Boolean(entry);
+    })()`),
+  );
+  await sees('Alle Konten');
+  await enter('#group-name', 'Familie');
+  await click('Gruppe anlegen');
+  await sees('Die Gruppe Familie ist angelegt.');
+  const [group] = await get('/api/v1/groups');
+  assert.equal(group.name, 'Familie');
+  happened('POST /api/v1/groups', { kind: 'group_created', groupId: group.id });
+  step('Admin legt eine Gruppe an');
+
+  await enter('#user-name', 'eva');
+  await enter('#display-name', 'Eva Muster');
+  await enter('#new-role', 'viewer');
+  await evaluate(`document.querySelector('app-group-picker input').click()`);
+  await click('Konto anlegen');
+  await sees('Einrichtungslink für Eva Muster');
+  const memberLink = await evaluate(`document.querySelector('input[readonly]').value`);
+  assert.equal(new URL(memberLink).origin, link.origin);
+  const eva = (await get('/api/v1/accounts')).find((a) => a.userName === 'eva');
+  assert.deepEqual(
+    [eva.role, eva.status, eva.groupIds, eva.hasPasskey],
+    ['viewer', 'active', [group.id], false],
+  );
+  happened(
+    'POST /api/v1/accounts',
+    { kind: 'account_created', targetAccountId: eva.id, newValue: 'viewer' },
+    { kind: 'group_member_added', targetAccountId: eva.id, groupId: group.id },
+  );
+  await send('Browser.grantPermissions', {
+    permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'],
+    origin: link.origin,
+  });
+  await click('Link kopieren');
+  await sees('Der Link ist kopiert.');
+  await click('Schließen');
+  assert.equal(await evaluate(`document.querySelector('input[readonly]')`), null);
+  step('Admin legt ein Konto an, der Link erscheint einmal');
+
+  const { browserContextId } = await send('Target.createBrowserContext');
+  const member = await openTab(browserContextId);
+  await member.open(memberLink);
+  await member.click('Passkey einrichten');
+  await member.sees('Du bist angemeldet.');
+  const memberFirst = await member.sessionCookie();
+  const byMember = { accountId: eva.id };
+  happened(
+    'POST /api/v1/setup/finish',
+    { kind: 'passkey_registered', ...byMember },
+    { kind: 'signed_in', ...byMember },
+  );
+  await member.click('Abmelden');
+  await member.sees('Mit Passkey anmelden');
+  happened('POST /api/v1/logout', { kind: 'signed_out', ...byMember });
+  await member.click('Mit Passkey anmelden');
+  await member.sees('Du bist angemeldet.');
+  happened('POST /api/v1/login/finish', { kind: 'signed_in', ...byMember });
+  const memberSecond = await member.sessionCookie();
+  assert.equal((await me(memberSecond.value)).body.data.userId, eva.id);
+  step('Mitglied richtet seinen Passkey ein und meldet sich damit an');
+
+  assert.equal(await member.evaluate(`document.querySelector('nav a[href^="/admin"]')`), null);
+  await member.open(new URL('/admin/accounts', link));
+  await member.sees('Dafür fehlt dir die Berechtigung.');
+  assert.equal(await member.evaluate(`document.querySelector('main li, main form')`), null);
+  assert.ok(
+    !requests.some((r) => r.tab === member.sessionId && /\/(accounts|groups)/.test(r.call)),
+    'die Seite fragt trotz fehlender Berechtigung nach Konten',
+  );
+  step('Viewer sieht auf der Kontenseite keine Kontodaten');
+
+  await open(new URL('/admin/accounts', link));
+  await click('Eva Muster bearbeiten');
+  await until('Formular zum Bearbeiten', () =>
+    evaluate(`Boolean(document.querySelector('app-account-editor select'))`),
+  );
+  await enter('app-account-editor [formcontrolname=status]', 'locked');
+  await click('Speichern');
+  await sees('Eva Muster ist geändert.');
+  happened(`PATCH /api/v1/accounts/${eva.id}`, {
+    kind: 'status_changed',
+    targetAccountId: eva.id,
+    newValue: 'locked',
+  });
+  assert.equal((await me(memberSecond.value)).status, 401);
+  assert.equal((await me(second.value)).status, 200);
+  await member.open(link.origin);
+  await member.click('Mit Passkey anmelden');
+  await member.sees('Die Anmeldung hat nicht geklappt.');
+  assert.equal((await me(memberSecond.value)).status, 401);
+  step('Admin sperrt das Mitglied: Session ungültig, neue Anmeldung abgewiesen');
+
+  const linkToken = tokenOf(link);
+  const tokens = [linkToken, tokenOf(memberLink), first, second, memberFirst, memberSecond].map(
+    (token) => token?.value ?? token,
+  );
+  assert.ok(tokens.every((token) => typeof token === 'string' && token) && logs.length > 0);
   for (const file of logs) {
     const text = await readFile(file, 'utf8');
-    for (const token of [linkToken, first.value, second.value]) {
+    for (const token of tokens) {
       assert.ok(!text.includes(token), `Token im Log ${file}`);
     }
   }

@@ -1,5 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Service, inject } from '@angular/core';
+import { Service, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { envelopeCodeOf, isEnvelope, isRecord, type ApiCode } from '../api/envelope';
 import type { components } from '../api/schema';
@@ -59,7 +59,13 @@ function parseMe(value: unknown): Me | null {
     return null;
   }
 
-  return { userId };
+  // Fehlt die Liste, etwa bei einer älteren api, blendet die Oberfläche nur mehr aus.
+  const names = value.data['permissions'];
+  const permissions = Array.isArray(names)
+    ? names.filter((name): name is string => typeof name === 'string')
+    : [];
+
+  return { userId, permissions };
 }
 
 function errorName(error: unknown): string | null {
@@ -74,8 +80,47 @@ function errorName(error: unknown): string | null {
 @Service()
 export class AuthService {
   private readonly http = inject(HttpClient);
+  private readonly currentAccount = signal<Me | null>(null);
+  private pendingMe: Promise<MeOutcome> | null = null;
 
-  async me(): Promise<MeOutcome> {
+  /** Das angemeldete Konto, soweit bekannt; Grundlage für Menü und Seiten. */
+  readonly account = this.currentAccount.asReadonly();
+
+  /** Nur zum Ausblenden: Geprüft wird jede Aktion auf dem Server (AD-10). */
+  can(permission: string): boolean {
+    return this.account()?.permissions.includes(permission) ?? false;
+  }
+
+  /** Gleichzeitige Fragen, etwa von Menü und Seite, teilen sich eine Anfrage. */
+  me(): Promise<MeOutcome> {
+    if (this.pendingMe) {
+      return this.pendingMe;
+    }
+
+    const pending = this.askMe().finally(() => {
+      if (this.pendingMe === pending) {
+        this.pendingMe = null;
+      }
+    });
+    this.pendingMe = pending;
+    return pending;
+  }
+
+  /** Eine noch laufende Frage stammt von vorher; wer jetzt fragt, bekommt eine neue. */
+  private changeAccount(account: Me | null): void {
+    this.pendingMe = null;
+    this.currentAccount.set(account);
+  }
+
+  private async askMe(): Promise<MeOutcome> {
+    const before = this.account();
+    // Eine Anmeldung oder Abmeldung in der Zwischenzeit weiß es besser.
+    const know = (account: Me | null): void => {
+      if (this.account() === before) {
+        this.currentAccount.set(account);
+      }
+    };
+
     try {
       const response = await firstValueFrom(
         this.http.get<unknown>('/api/v1/me', { observe: 'response' }),
@@ -86,9 +131,14 @@ export class AuthService {
       }
 
       const me = parseMe(response.body);
-      return me ? { kind: 'authenticated', userId: me.userId } : { kind: 'unavailable' };
+      if (!me) {
+        return { kind: 'unavailable' };
+      }
+      know(me);
+      return { kind: 'authenticated', userId: me.userId };
     } catch (error) {
       if (error instanceof HttpErrorResponse && error.status === 401) {
+        know(null);
         return { kind: 'unauthenticated' };
       }
       return { kind: 'unavailable' };
@@ -136,6 +186,7 @@ export class AuthService {
       return this.outcomeForFailedRequest(finish);
     }
 
+    this.changeAccount(finish.value);
     return { kind: 'success', userId: finish.value.userId };
   }
 
@@ -176,6 +227,7 @@ export class AuthService {
       return this.outcomeForFailedRequest(finish);
     }
 
+    this.changeAccount(finish.value);
     return { kind: 'success', userId: finish.value.userId };
   }
 
@@ -184,7 +236,12 @@ export class AuthService {
       isEnvelope(value) && value.code === 'OK' ? true : null,
     );
 
-    return result.kind === 'ok' ? { kind: 'success' } : { kind: 'unavailable' };
+    if (result.kind !== 'ok') {
+      return { kind: 'unavailable' };
+    }
+
+    this.changeAccount(null);
+    return { kind: 'success' };
   }
 
   private supportsSetup(): boolean {

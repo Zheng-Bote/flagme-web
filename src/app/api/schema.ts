@@ -133,7 +133,60 @@ export interface paths {
     /** Alle Konten, sortiert nach Benutzername; verlangt die Berechtigung `user.read` */
     get: operations['listAccounts'];
     put?: never;
+    /** Konto anlegen; verlangt die Berechtigung `user.manage` */
+    post: operations['createAccount'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/accounts/{accountId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Rolle, Status oder Gruppen ändern, ganz oder gar nicht; verlangt die Berechtigung `user.manage` */
+    patch: operations['updateAccount'];
+    trace?: never;
+  };
+  '/api/v1/accounts/{accountId}/setup-link': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Neuer Einrichtungslink, der alte gilt nicht mehr; verlangt die Berechtigung `user.manage` */
+    post: operations['createSetupLink'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/groups': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Alle Gruppen, sortiert nach Name; verlangt die Berechtigung `user.read` */
+    get: operations['listGroups'];
+    put?: never;
+    /** Gruppe anlegen; verlangt die Berechtigung `user.manage` */
+    post: operations['createGroup'];
     delete?: never;
     options?: never;
     head?: never;
@@ -160,7 +213,10 @@ export interface components {
       | 'SETUP_LINK_INVALID'
       | 'SETUP_FAILED'
       | 'LOGIN_FAILED'
-      | 'SERVICE_UNAVAILABLE';
+      | 'SERVICE_UNAVAILABLE'
+      | 'USER_NAME_TAKEN'
+      | 'GROUP_NAME_TAKEN'
+      | 'CHANGE_NOT_ALLOWED';
     Meta: {
       /**
        * Format: date-time
@@ -227,29 +283,94 @@ export interface components {
     Me: {
       /** Format: uuid */
       userId: string;
+      /** @description Namen aus `contracts/permissions`, nur zum Ausblenden in der Oberfläche; ein unbekannter erlaubt nichts */
+      permissions: string[];
     };
     MeResponse: components['schemas']['Envelope'] & {
       data?: components['schemas']['Me'];
     };
+    /** @enum {string} */
+    AccountStatus: 'active' | 'disabled' | 'locked';
+    /** @enum {string} */
+    Role: 'viewer' | 'editor' | 'admin';
     Account: {
       /** Format: uuid */
       id: string;
       userName: string;
       displayName: string;
-      /** @enum {string} */
-      status: 'active' | 'disabled' | 'locked';
-      /** @enum {string} */
-      role: 'viewer' | 'editor' | 'admin';
+      status: components['schemas']['AccountStatus'];
+      role: components['schemas']['Role'];
+      groupIds: string[];
+      /** @description Ohne Passkey braucht das Konto einen Einrichtungslink */
+      hasPasskey: boolean;
     };
     AccountsResponse: components['schemas']['Envelope'] & {
       meta?: WithRequired<components['schemas']['Meta'], 'count' | 'limit' | 'offset'>;
       data?: components['schemas']['Account'][];
+    };
+    AccountResponse: components['schemas']['Envelope'] & {
+      data?: components['schemas']['Account'];
+    };
+    AccountCreateRequest: {
+      userName: string;
+      /** @description Ohne Steuerzeichen und ohne Leerraum am Rand */
+      displayName: string;
+      role: components['schemas']['Role'];
+      groupIds: string[];
+    };
+    /** @description Was fehlt, bleibt wie es ist. */
+    AccountUpdateRequest: {
+      role?: components['schemas']['Role'];
+      status?: components['schemas']['AccountStatus'];
+      /** @description Alle Gruppen des Kontos nach der Änderung */
+      groupIds?: string[];
+    };
+    /** @description Leeres Objekt; der Inhaltstyp JSON hält fremde Formulare ab. */
+    SetupLinkRequest: Record<string, never>;
+    SetupLink: {
+      /**
+       * Format: uri
+       * @description Geheim; gilt einmal und bis `expiresAt`
+       */
+      url: string;
+      /**
+       * Format: date-time
+       * @description UTC, RFC 3339
+       */
+      expiresAt: string;
+    };
+    SetupLinkResponse: components['schemas']['Envelope'] & {
+      data?: components['schemas']['SetupLink'];
+    };
+    AccountCreated: {
+      account: components['schemas']['Account'];
+      setupLink: components['schemas']['SetupLink'];
+    };
+    AccountCreatedResponse: components['schemas']['Envelope'] & {
+      data?: components['schemas']['AccountCreated'];
+    };
+    Group: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+    };
+    GroupCreateRequest: {
+      /** @description Ohne Steuerzeichen und ohne Leerraum am Rand */
+      name: string;
+    };
+    GroupResponse: components['schemas']['Envelope'] & {
+      data?: components['schemas']['Group'];
+    };
+    GroupsResponse: components['schemas']['Envelope'] & {
+      meta?: WithRequired<components['schemas']['Meta'], 'count' | 'limit' | 'offset'>;
+      data?: components['schemas']['Group'][];
     };
   };
   responses: never;
   parameters: {
     /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
     RequestId: string;
+    AccountId: string;
     Limit: number;
     Offset: number;
   };
@@ -653,6 +774,423 @@ export interface operations {
       };
       /** @description `FORBIDDEN`, die Berechtigung fehlt */
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `INTERNAL_ERROR` */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `SERVICE_UNAVAILABLE` */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+    };
+  };
+  createAccount: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
+        'X-Request-ID'?: components['parameters']['RequestId'];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AccountCreateRequest'];
+      };
+    };
+    responses: {
+      /** @description Konto und sein Einrichtungslink; der Link erscheint nur in dieser Antwort */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AccountCreatedResponse'];
+        };
+      };
+      /** @description `INVALID_REQUEST`, Name, Rolle oder Gruppe ungültig */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `UNAUTHENTICATED` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `FORBIDDEN`, die Berechtigung fehlt */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `USER_NAME_TAKEN` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `INTERNAL_ERROR` */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `SERVICE_UNAVAILABLE` */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+    };
+  };
+  updateAccount: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
+        'X-Request-ID'?: components['parameters']['RequestId'];
+      };
+      path: {
+        accountId: components['parameters']['AccountId'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AccountUpdateRequest'];
+      };
+    };
+    responses: {
+      /** @description Konto nach der Änderung; ein unveränderter Wert ist kein Fehler */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AccountResponse'];
+        };
+      };
+      /** @description `INVALID_REQUEST`, Rolle, Status oder Gruppe ungültig oder kein Feld angegeben */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `UNAUTHENTICATED` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `FORBIDDEN`, die Berechtigung fehlt */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `NOT_FOUND`, Konto unbekannt */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `CHANGE_NOT_ALLOWED`, eigene Rolle, eigener Status oder Rolle des ersten Admins */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `INTERNAL_ERROR` */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `SERVICE_UNAVAILABLE` */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+    };
+  };
+  createSetupLink: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
+        'X-Request-ID'?: components['parameters']['RequestId'];
+      };
+      path: {
+        accountId: components['parameters']['AccountId'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SetupLinkRequest'];
+      };
+    };
+    responses: {
+      /** @description Link; er erscheint nur in dieser Antwort */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SetupLinkResponse'];
+        };
+      };
+      /** @description `INVALID_REQUEST`, Anfrage unlesbar */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `UNAUTHENTICATED` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `FORBIDDEN`, die Berechtigung fehlt */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `NOT_FOUND`, Konto unbekannt */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `CHANGE_NOT_ALLOWED`, Konto hat schon einen Passkey oder ist nicht aktiv */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `INTERNAL_ERROR` */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `SERVICE_UNAVAILABLE` */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+    };
+  };
+  listGroups: {
+    parameters: {
+      query?: {
+        limit?: components['parameters']['Limit'];
+        offset?: components['parameters']['Offset'];
+      };
+      header?: {
+        /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
+        'X-Request-ID'?: components['parameters']['RequestId'];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Gruppen */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['GroupsResponse'];
+        };
+      };
+      /** @description `INVALID_REQUEST`, `limit` oder `offset` ungültig */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `UNAUTHENTICATED` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `FORBIDDEN`, die Berechtigung fehlt */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `INTERNAL_ERROR` */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `SERVICE_UNAVAILABLE` */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+    };
+  };
+  createGroup: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
+        'X-Request-ID'?: components['parameters']['RequestId'];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['GroupCreateRequest'];
+      };
+    };
+    responses: {
+      /** @description Gruppe */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['GroupResponse'];
+        };
+      };
+      /** @description `INVALID_REQUEST`, Name ungültig */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `UNAUTHENTICATED` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `FORBIDDEN`, die Berechtigung fehlt */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `GROUP_NAME_TAKEN`, ohne Unterschied zwischen Groß und Klein */
+      409: {
         headers: {
           [name: string]: unknown;
         };

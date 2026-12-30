@@ -11,6 +11,10 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/setup/setup').then((m) => m.SetupPage),
   },
   {
+    path: 'admin/accounts',
+    loadComponent: () => import('./pages/accounts/accounts').then((m) => m.AccountsPage),
+  },
+  {
     path: 'status',
     loadComponent: () => import('./pages/status/status').then((m) => m.StatusPage),
   },
