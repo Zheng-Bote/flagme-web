@@ -484,4 +484,18 @@ describe('AccountsPage', () => {
     await click('Erneut versuchen');
     expect(text()).toContain('Chefin');
   });
+
+  it('explains too many requests and keeps what is already there', async () => {
+    service.list.mockResolvedValueOnce({ kind: 'rate-limited' });
+    await show();
+    expect(alert()).toContain('zu viele Anfragen');
+    service.list.mockResolvedValue(page([ADMIN, EVA], 51));
+    await click('Erneut versuchen');
+    expect(text()).toContain('Chefin');
+
+    service.list.mockResolvedValue({ kind: 'rate-limited' });
+    await click('Weiter');
+    expect(alert()).toContain('zu viele Anfragen');
+    expect(text()).toContain('Chefin');
+  });
 });

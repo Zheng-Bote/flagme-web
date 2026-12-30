@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const COOKIE = '__Host-flagme_session';
+const CSRF_COOKIE = '__Host-flagme_csrf';
 const link = new URL(process.env.FLAGME_SETUP_LINK);
 const logs = (process.env.FLAGME_E2E_LOGS ?? '').split(':').filter(Boolean);
 const chromePath =
@@ -97,7 +98,8 @@ try {
       const { headers } = params.response;
       const name = Object.keys(headers).find((h) => h.toLowerCase() === 'x-request-id');
       const request = requests.find((r) => r.tab === sessionId && r.id === params.requestId);
-      if (request) request.requestId = headers[name];
+      if (request)
+        Object.assign(request, { requestId: headers[name], status: params.response.status });
       return;
     }
     if (!pending.has(id)) return;
@@ -174,13 +176,25 @@ try {
       await page('Page.navigate', { url: 'about:blank' });
       await page('Page.navigate', { url: String(url) });
     };
-    const sessionCookie = async () =>
+    const cookie = async (name) =>
       (await page('Network.getCookies', { urls: [link.origin] })).cookies.find(
-        (c) => c.name === COOKIE,
+        (c) => c.name === name,
       );
-    return { page, authenticatorId, evaluate, sees, click, enter, open, sessionCookie, sessionId };
+    const sessionCookie = () => cookie(COOKIE);
+    return {
+      page,
+      authenticatorId,
+      evaluate,
+      sees,
+      click,
+      enter,
+      open,
+      cookie,
+      sessionCookie,
+      sessionId,
+    };
   };
-  const { page, authenticatorId, evaluate, sees, click, enter, open, sessionCookie } =
+  const { page, authenticatorId, evaluate, sees, click, enter, open, cookie, sessionCookie } =
     await openTab();
   const me = async (token) => {
     const response = await fetch(new URL('/api/v1/me', link), {
@@ -203,11 +217,18 @@ try {
   await click('Überspringen');
   await sees('Du bist angemeldet.');
   const first = await sessionCookie();
-  assert.ok(first, 'Session-Cookie fehlt');
-  assert.deepEqual(
-    [first.secure, first.httpOnly, first.sameSite, first.path, first.domain],
-    [true, true, 'Strict', '/', link.hostname],
-  );
+  const firstCsrf = await cookie(CSRF_COOKIE);
+  for (const [name, set] of [
+    [COOKIE, first],
+    [CSRF_COOKIE, firstCsrf],
+  ]) {
+    assert.ok(set, `Cookie ${name} fehlt`);
+    assert.deepEqual(
+      [set.secure, set.httpOnly, set.sameSite, set.path, set.domain],
+      [true, true, 'Strict', '/', link.hostname],
+      name,
+    );
+  }
   assert.equal(await evaluate('document.cookie'), '');
   const before = await me(first.value);
   assert.equal(before.status, 200);
@@ -226,6 +247,20 @@ try {
   happened('POST /api/v1/setup/finish', { kind: 'passkey_registered' }, { kind: 'signed_in' });
   step('Passkey eingerichtet, TOTP übersprungen und angemeldet');
 
+  // Mit gültiger Session, aber ohne Token: So weit käme eine fremde Seite höchstens.
+  const withoutToken = await fetch(new URL('/api/v1/logout', link), {
+    method: 'POST',
+    headers: { cookie: `${COOKIE}=${first.value}; ${CSRF_COOKIE}=${firstCsrf.value}` },
+  });
+  assert.deepEqual(
+    [withoutToken.status, (await withoutToken.json()).code],
+    [403, 'CSRF_TOKEN_INVALID'],
+  );
+  assert.equal((await me(first.value)).status, 200);
+  // Das Token der Seite ist danach veraltet; das Abmelden muss trotzdem gelingen.
+  await page('Network.deleteCookies', { name: CSRF_COOKIE, url: link.origin });
+  step('ohne CSRF-Token bleibt die Session bestehen');
+
   await click('Abmelden');
   await until('Anmeldeknopf', () =>
     evaluate(`document.body.innerText.includes('Mit Passkey anmelden')`),
@@ -234,7 +269,11 @@ try {
   const after = await me(first.value);
   assert.deepEqual([after.status, after.body.code], [401, 'UNAUTHENTICATED']);
   happened('POST /api/v1/logout', { kind: 'signed_out' });
-  step('abgemeldet, altes Cookie gilt nicht mehr');
+  const logouts = requests.filter((r) => r.call === 'POST /api/v1/logout').map((r) => r.status);
+  assert.deepEqual(logouts, [403, 200]);
+  const secondCsrf = await cookie(CSRF_COOKIE);
+  assert.notEqual(secondCsrf.value, firstCsrf.value);
+  step('abgemeldet mit erneuertem CSRF-Token, altes Cookie gilt nicht mehr');
 
   await click('Mit Passkey anmelden');
   await sees('Du bist angemeldet.');
@@ -504,8 +543,23 @@ try {
   });
   step('gesperrtes Konto: kein Link beim Zurücksetzen, nach dem Aktivieren über „Neuer Link“');
 
+  assert.deepEqual(
+    requests.filter((r) => r.status === 429),
+    [],
+  );
+  step('kein Rate Limit im ganzen Ablauf');
+
   const linkToken = tokenOf(link);
-  const cookies = [first, second, memberFirst, memberTotp, memberSecond, memberThird];
+  const cookies = [
+    firstCsrf,
+    secondCsrf,
+    first,
+    second,
+    memberFirst,
+    memberTotp,
+    memberSecond,
+    memberThird,
+  ];
   const links = [memberLink, resetLink, renewedLink].map(tokenOf);
   const tokens = [linkToken, ...links, secret, ...cookies.map((c) => c?.value)];
   assert.ok(tokens.every((token) => typeof token === 'string' && token) && logs.length > 0);

@@ -13,7 +13,7 @@ import {
 } from '@angular/core';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { AuthService, type TotpFailure, type TotpSetup } from '../../auth/auth.service';
-import { FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../accounts/labels';
+import { FIELD, PRIMARY_BUTTON, RATE_LIMITED_TEXT, SECONDARY_BUTTON } from '../accounts/labels';
 
 /** Heller Rand um den QR-Code in Modulen; ohne ihn erkennen ihn viele Kameras nicht. */
 const QUIET_ZONE = 4;
@@ -45,8 +45,14 @@ const FAILURE_TEXTS: Record<TotpFailure, string> = {
   unauthenticated: 'Du bist nicht mehr angemeldet. Bitte melde dich neu an.',
   'not-allowed':
     'Dieser QR-Code gilt nicht mehr, oder dein Konto hat schon eine Authenticator-App.',
+  'rate-limited': RATE_LIMITED_TEXT,
   unavailable: 'Der Dienst ist gerade nicht erreichbar.',
 };
+
+/** Der Server hat nichts geprüft; derselbe Versuch kann gleich noch gelingen. */
+function passes(failure: TotpFailure | null): boolean {
+  return failure === 'unavailable' || failure === 'rate-limited';
+}
 
 /** Zeigt Geheimnis und QR-Code genau einmal und nur, solange es selbst angezeigt wird. */
 @Component({
@@ -83,9 +89,7 @@ export class TotpSetupStep {
   protected readonly codeInvalid = computed(() => this.failure() === 'code-invalid');
   /** Der angezeigte QR-Code hilft nicht mehr oder fehlt noch. */
   protected readonly canRestart = computed(
-    () =>
-      this.failure() === 'not-allowed' ||
-      (this.failure() === 'unavailable' && this.setup() === null),
+    () => this.failure() === 'not-allowed' || (passes(this.failure()) && this.setup() === null),
   );
   protected readonly qrPath = computed(() => qrPath(this.setup()?.qrRows ?? []));
   protected readonly qrViewBox = computed(() => {
@@ -140,7 +144,7 @@ export class TotpSetupStep {
       this.failure.set(result.kind);
       if (result.kind === 'code-invalid') {
         this.focus(this.codeField);
-      } else if (result.kind !== 'unavailable') {
+      } else if (!passes(result.kind)) {
         // Das Formular verschwindet, und mit ihm der Fokus.
         this.setup.set(null);
         this.focus(this.heading);
@@ -160,7 +164,7 @@ export class TotpSetupStep {
       if (result.kind === 'success') {
         this.loggedOut.emit();
       } else {
-        this.failure.set('unavailable');
+        this.failure.set(result.kind);
       }
     });
   }

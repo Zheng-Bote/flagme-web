@@ -155,4 +155,15 @@ describe('TotpSetupStep', () => {
     await settle();
     expect(element.querySelector('svg')).not.toBeNull();
   });
+
+  it('keeps the QR code when there were too many requests', async () => {
+    finishTotp.mockResolvedValueOnce({ kind: 'rate-limited' });
+    const { element, events, confirm } = await open();
+    await confirm('123456');
+    expect(element.querySelector('[role="alert"]')?.textContent).toContain('zu viele Anfragen');
+    expect(element.querySelector('svg')).not.toBeNull();
+
+    await confirm('123456');
+    expect(events).toEqual(['finished']);
+  });
 });

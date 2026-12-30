@@ -2,7 +2,12 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HealthService, type Health, type HealthResponse } from './health.service';
+import {
+  HEALTH_POLL_INTERVAL_MS,
+  HealthService,
+  type Health,
+  type HealthResponse,
+} from './health.service';
 
 const FALLBACK_HEALTH: Health = {
   api: 'unhealthy',
@@ -193,5 +198,15 @@ describe('HealthService', () => {
 
     vi.advanceTimersByTime(10000);
     http.expectNone('/health');
+  });
+
+  it('keeps the last state when it asked too often', () => {
+    service.start();
+    const known: Health = { api: 'healthy', iam: 'healthy', db: 'healthy', webauthn: 'healthy' };
+    flushHealth(known);
+
+    vi.advanceTimersByTime(HEALTH_POLL_INTERVAL_MS);
+    http.expectOne('/health').flush(null, { status: 429, statusText: 'Zu viele' });
+    expect(service.health()).toEqual(known);
   });
 });

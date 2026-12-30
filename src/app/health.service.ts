@@ -128,6 +128,10 @@ export class HealthService {
         if (error instanceof HttpErrorResponse && error.status === 503) {
           return of(parseHealthEnvelope(error.error) ?? UNREACHABLE_HEALTH);
         }
+        if (error instanceof HttpErrorResponse && error.status === 429) {
+          // Zu oft gefragt sagt nichts über den Zustand; der letzte gilt weiter.
+          return of(this.healthState());
+        }
         return of(UNREACHABLE_HEALTH);
       }),
     );

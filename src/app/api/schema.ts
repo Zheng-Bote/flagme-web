@@ -21,6 +21,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/csrf': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Token gegen fremde Seiten; jede Anfrage außer GET und HEAD schickt es als `X-CSRF-Token` mit, auch vor der Anmeldung */
+    get: operations['getCsrfToken'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/setup/start': {
     parameters: {
       query?: never;
@@ -286,7 +303,9 @@ export interface components {
       | 'GROUP_NAME_TAKEN'
       | 'CHANGE_NOT_ALLOWED'
       | 'TOTP_CODE_INVALID'
-      | 'LOGIN_TOO_OLD';
+      | 'LOGIN_TOO_OLD'
+      | 'CSRF_TOKEN_INVALID'
+      | 'RATE_LIMITED';
     Meta: {
       /**
        * Format: date-time
@@ -326,6 +345,13 @@ export interface components {
     };
     HealthResponse: components['schemas']['Envelope'] & {
       data?: components['schemas']['Health'];
+    };
+    CsrfToken: {
+      /** @description Geheim; nur für den Header `X-CSRF-Token` */
+      token: string;
+    };
+    CsrfTokenResponse: components['schemas']['Envelope'] & {
+      data?: components['schemas']['CsrfToken'];
     };
     SetupStartRequest: {
       /** @description Token aus dem Fragment des Einrichtungslinks */
@@ -468,10 +494,33 @@ export interface components {
       data?: components['schemas']['Group'][];
     };
   };
-  responses: never;
+  responses: {
+    /** @description `CSRF_TOKEN_INVALID`, Header oder Cookie fehlt, ist doppelt oder verschieden; nichts ist geändert. Ein neues Token holen und einmal wiederholen. */
+    CsrfTokenInvalid: {
+      headers: {
+        [name: string]: unknown;
+      };
+      content: {
+        'application/json': components['schemas']['Envelope'];
+      };
+    };
+    /** @description `RATE_LIMITED`, zu viele Anfragen von dieser Adresse oder mit dieser Session; nichts ist geändert */
+    RateLimited: {
+      headers: {
+        /** @description Sekunden, nach denen wieder eine Anfrage erlaubt ist */
+        'Retry-After'?: number;
+        [name: string]: unknown;
+      };
+      content: {
+        'application/json': components['schemas']['Envelope'];
+      };
+    };
+  };
   parameters: {
     /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
     RequestId: string;
+    /** @description Token aus `GET /api/v1/csrf`; muss gleich dem Cookie `__Host-flagme_csrf` sein. */
+    CsrfToken: string;
     AccountId: string;
     Limit: number;
     Offset: number;
@@ -503,6 +552,7 @@ export interface operations {
           'application/json': components['schemas']['HealthResponse'];
         };
       };
+      429: components['responses']['RateLimited'];
       /** @description Mindestens ein Teil ist nicht gesund; `data` nennt welcher. */
       503: {
         headers: {
@@ -514,12 +564,58 @@ export interface operations {
       };
     };
   };
-  startSetup: {
+  getCsrfToken: {
     parameters: {
       query?: never;
       header?: {
         /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
         'X-Request-ID'?: components['parameters']['RequestId'];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Token; mit gültigem Cookie immer dasselbe */
+      200: {
+        headers: {
+          /** @description Cookie `__Host-flagme_csrf` mit demselben Token; fehlt, wenn die Anfrage schon ein gültiges mitschickt */
+          'Set-Cookie'?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CsrfTokenResponse'];
+        };
+      };
+      429: components['responses']['RateLimited'];
+      /** @description `INTERNAL_ERROR` */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+      /** @description `SERVICE_UNAVAILABLE` */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Envelope'];
+        };
+      };
+    };
+  };
+  startSetup: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
+        'X-Request-ID'?: components['parameters']['RequestId'];
+        /** @description Token aus `GET /api/v1/csrf`; muss gleich dem Cookie `__Host-flagme_csrf` sein. */
+        'X-CSRF-Token': components['parameters']['CsrfToken'];
       };
       path?: never;
       cookie?: never;
@@ -548,6 +644,7 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
+      403: components['responses']['CsrfTokenInvalid'];
       /** @description `SETUP_LINK_INVALID`, Link unbekannt, abgelaufen, ersetzt oder benutzt */
       410: {
         headers: {
@@ -557,6 +654,7 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
+      429: components['responses']['RateLimited'];
       /** @description `INTERNAL_ERROR` */
       500: {
         headers: {
@@ -580,9 +678,11 @@ export interface operations {
   finishSetup: {
     parameters: {
       query?: never;
-      header?: {
+      header: {
         /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
         'X-Request-ID'?: components['parameters']['RequestId'];
+        /** @description Token aus `GET /api/v1/csrf`; muss gleich dem Cookie `__Host-flagme_csrf` sein. */
+        'X-CSRF-Token': components['parameters']['CsrfToken'];
       };
       path?: never;
       cookie?: never;
@@ -613,6 +713,8 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
+      403: components['responses']['CsrfTokenInvalid'];
+      429: components['responses']['RateLimited'];
       /** @description `INTERNAL_ERROR` */
       500: {
         headers: {
@@ -636,9 +738,11 @@ export interface operations {
   startLogin: {
     parameters: {
       query?: never;
-      header?: {
+      header: {
         /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
         'X-Request-ID'?: components['parameters']['RequestId'];
+        /** @description Token aus `GET /api/v1/csrf`; muss gleich dem Cookie `__Host-flagme_csrf` sein. */
+        'X-CSRF-Token': components['parameters']['CsrfToken'];
       };
       path?: never;
       cookie?: never;
@@ -654,6 +758,8 @@ export interface operations {
           'application/json': components['schemas']['CeremonyResponse'];
         };
       };
+      403: components['responses']['CsrfTokenInvalid'];
+      429: components['responses']['RateLimited'];
       /** @description `INTERNAL_ERROR` */
       500: {
         headers: {
@@ -677,9 +783,11 @@ export interface operations {
   finishLogin: {
     parameters: {
       query?: never;
-      header?: {
+      header: {
         /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
         'X-Request-ID'?: components['parameters']['RequestId'];
+        /** @description Token aus `GET /api/v1/csrf`; muss gleich dem Cookie `__Host-flagme_csrf` sein. */
+        'X-CSRF-Token': components['parameters']['CsrfToken'];
       };
       path?: never;
       cookie?: never;
@@ -719,6 +827,8 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
+      403: components['responses']['CsrfTokenInvalid'];
+      429: components['responses']['RateLimited'];
       /** @description `INTERNAL_ERROR` */
       500: {
         headers: {
@@ -742,9 +852,11 @@ export interface operations {
   loginWithTotp: {
     parameters: {
       query?: never;
-      header?: {
+      header: {
         /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
         'X-Request-ID'?: components['parameters']['RequestId'];
+        /** @description Token aus `GET /api/v1/csrf`; muss gleich dem Cookie `__Host-flagme_csrf` sein. */
+        'X-CSRF-Token': components['parameters']['CsrfToken'];
       };
       path?: never;
       cookie?: never;
@@ -784,6 +896,8 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
+      403: components['responses']['CsrfTokenInvalid'];
+      429: components['responses']['RateLimited'];
       /** @description `INTERNAL_ERROR` */
       500: {
         headers: {
@@ -807,9 +921,11 @@ export interface operations {
   logout: {
     parameters: {
       query?: never;
-      header?: {
+      header: {
         /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
         'X-Request-ID'?: components['parameters']['RequestId'];
+        /** @description Token aus `GET /api/v1/csrf`; muss gleich dem Cookie `__Host-flagme_csrf` sein. */
+        'X-CSRF-Token': components['parameters']['CsrfToken'];
       };
       path?: never;
       cookie?: never;
@@ -827,6 +943,8 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
+      403: components['responses']['CsrfTokenInvalid'];
+      429: components['responses']['RateLimited'];
       /** @description `INTERNAL_ERROR` */
       500: {
         headers: {
@@ -877,6 +995,7 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
+      429: components['responses']['RateLimited'];
       /** @description `INTERNAL_ERROR` */
       500: {
         headers: {
@@ -900,9 +1019,11 @@ export interface operations {
   startTotpSetup: {
     parameters: {
       query?: never;
-      header?: {
+      header: {
         /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
         'X-Request-ID'?: components['parameters']['RequestId'];
+        /** @description Token aus `GET /api/v1/csrf`; muss gleich dem Cookie `__Host-flagme_csrf` sein. */
+        'X-CSRF-Token': components['parameters']['CsrfToken'];
       };
       path?: never;
       cookie?: never;
@@ -940,7 +1061,7 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
-      /** @description `LOGIN_TOO_OLD`, die Anmeldung ist älter als 10 Minuten */
+      /** @description `LOGIN_TOO_OLD`, die Anmeldung ist älter als 10 Minuten; oder `CSRF_TOKEN_INVALID` */
       403: {
         headers: {
           [name: string]: unknown;
@@ -958,6 +1079,7 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
+      429: components['responses']['RateLimited'];
       /** @description `INTERNAL_ERROR` */
       500: {
         headers: {
@@ -981,9 +1103,11 @@ export interface operations {
   finishTotpSetup: {
     parameters: {
       query?: never;
-      header?: {
+      header: {
         /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
         'X-Request-ID'?: components['parameters']['RequestId'];
+        /** @description Token aus `GET /api/v1/csrf`; muss gleich dem Cookie `__Host-flagme_csrf` sein. */
+        'X-CSRF-Token': components['parameters']['CsrfToken'];
       };
       path?: never;
       cookie?: never;
@@ -1021,7 +1145,7 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
-      /** @description `LOGIN_TOO_OLD`, die Anmeldung ist älter als 10 Minuten */
+      /** @description `LOGIN_TOO_OLD`, die Anmeldung ist älter als 10 Minuten; oder `CSRF_TOKEN_INVALID` */
       403: {
         headers: {
           [name: string]: unknown;
@@ -1039,6 +1163,7 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
+      429: components['responses']['RateLimited'];
       /** @description `INTERNAL_ERROR` */
       500: {
         headers: {
@@ -1110,6 +1235,7 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
+      429: components['responses']['RateLimited'];
       /** @description `INTERNAL_ERROR` */
       500: {
         headers: {
@@ -1133,9 +1259,11 @@ export interface operations {
   createAccount: {
     parameters: {
       query?: never;
-      header?: {
+      header: {
         /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
         'X-Request-ID'?: components['parameters']['RequestId'];
+        /** @description Token aus `GET /api/v1/csrf`; muss gleich dem Cookie `__Host-flagme_csrf` sein. */
+        'X-CSRF-Token': components['parameters']['CsrfToken'];
       };
       path?: never;
       cookie?: never;
@@ -1173,7 +1301,7 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
-      /** @description `FORBIDDEN`, die Berechtigung fehlt */
+      /** @description `FORBIDDEN`, die Berechtigung fehlt; oder `CSRF_TOKEN_INVALID` */
       403: {
         headers: {
           [name: string]: unknown;
@@ -1191,6 +1319,7 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
+      429: components['responses']['RateLimited'];
       /** @description `INTERNAL_ERROR` */
       500: {
         headers: {
@@ -1214,9 +1343,11 @@ export interface operations {
   updateAccount: {
     parameters: {
       query?: never;
-      header?: {
+      header: {
         /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
         'X-Request-ID'?: components['parameters']['RequestId'];
+        /** @description Token aus `GET /api/v1/csrf`; muss gleich dem Cookie `__Host-flagme_csrf` sein. */
+        'X-CSRF-Token': components['parameters']['CsrfToken'];
       };
       path: {
         accountId: components['parameters']['AccountId'];
@@ -1256,7 +1387,7 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
-      /** @description `FORBIDDEN`, die Berechtigung fehlt */
+      /** @description `FORBIDDEN`, die Berechtigung fehlt; oder `CSRF_TOKEN_INVALID` */
       403: {
         headers: {
           [name: string]: unknown;
@@ -1283,6 +1414,7 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
+      429: components['responses']['RateLimited'];
       /** @description `INTERNAL_ERROR` */
       500: {
         headers: {
@@ -1306,9 +1438,11 @@ export interface operations {
   createSetupLink: {
     parameters: {
       query?: never;
-      header?: {
+      header: {
         /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
         'X-Request-ID'?: components['parameters']['RequestId'];
+        /** @description Token aus `GET /api/v1/csrf`; muss gleich dem Cookie `__Host-flagme_csrf` sein. */
+        'X-CSRF-Token': components['parameters']['CsrfToken'];
       };
       path: {
         accountId: components['parameters']['AccountId'];
@@ -1348,7 +1482,7 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
-      /** @description `FORBIDDEN`, die Berechtigung fehlt */
+      /** @description `FORBIDDEN`, die Berechtigung fehlt; oder `CSRF_TOKEN_INVALID` */
       403: {
         headers: {
           [name: string]: unknown;
@@ -1375,6 +1509,7 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
+      429: components['responses']['RateLimited'];
       /** @description `INTERNAL_ERROR` */
       500: {
         headers: {
@@ -1398,9 +1533,11 @@ export interface operations {
   resetFactors: {
     parameters: {
       query?: never;
-      header?: {
+      header: {
         /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
         'X-Request-ID'?: components['parameters']['RequestId'];
+        /** @description Token aus `GET /api/v1/csrf`; muss gleich dem Cookie `__Host-flagme_csrf` sein. */
+        'X-CSRF-Token': components['parameters']['CsrfToken'];
       };
       path: {
         accountId: components['parameters']['AccountId'];
@@ -1440,7 +1577,7 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
-      /** @description `FORBIDDEN`, die Berechtigung fehlt */
+      /** @description `FORBIDDEN`, die Berechtigung fehlt; oder `CSRF_TOKEN_INVALID` */
       403: {
         headers: {
           [name: string]: unknown;
@@ -1467,6 +1604,7 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
+      429: components['responses']['RateLimited'];
       /** @description `INTERNAL_ERROR` */
       500: {
         headers: {
@@ -1538,6 +1676,7 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
+      429: components['responses']['RateLimited'];
       /** @description `INTERNAL_ERROR` */
       500: {
         headers: {
@@ -1561,9 +1700,11 @@ export interface operations {
   createGroup: {
     parameters: {
       query?: never;
-      header?: {
+      header: {
         /** @description Eine gültige UUID wird übernommen, sonst vergibt die api eine neue. */
         'X-Request-ID'?: components['parameters']['RequestId'];
+        /** @description Token aus `GET /api/v1/csrf`; muss gleich dem Cookie `__Host-flagme_csrf` sein. */
+        'X-CSRF-Token': components['parameters']['CsrfToken'];
       };
       path?: never;
       cookie?: never;
@@ -1601,7 +1742,7 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
-      /** @description `FORBIDDEN`, die Berechtigung fehlt */
+      /** @description `FORBIDDEN`, die Berechtigung fehlt; oder `CSRF_TOKEN_INVALID` */
       403: {
         headers: {
           [name: string]: unknown;
@@ -1619,6 +1760,7 @@ export interface operations {
           'application/json': components['schemas']['Envelope'];
         };
       };
+      429: components['responses']['RateLimited'];
       /** @description `INTERNAL_ERROR` */
       500: {
         headers: {

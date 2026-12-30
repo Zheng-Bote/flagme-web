@@ -15,6 +15,9 @@ export const STATUS_LABELS: Record<AccountStatus, string> = {
 export const ROLES = Object.keys(ROLE_LABELS) as Role[];
 export const STATUSES = Object.keys(STATUS_LABELS) as AccountStatus[];
 
+export const RATE_LIMITED_TEXT =
+  'Gerade kommen zu viele Anfragen von dir. Bitte warte kurz und versuche es dann erneut.';
+
 export const FAILURE_TEXTS: Record<FailureKind, string> = {
   unauthenticated: 'Du bist nicht mehr angemeldet.',
   forbidden: 'Dafür fehlt dir die Berechtigung.',
@@ -23,6 +26,7 @@ export const FAILURE_TEXTS: Record<FailureKind, string> = {
   'user-name-taken': 'Diesen Benutzernamen gibt es schon.',
   'group-name-taken': 'Diese Gruppe gibt es schon.',
   'not-allowed': 'Diese Änderung ist für dieses Konto nicht erlaubt.',
+  'rate-limited': RATE_LIMITED_TEXT,
   unavailable: 'Der Dienst ist gerade nicht erreichbar.',
 };
 

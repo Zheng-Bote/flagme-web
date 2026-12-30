@@ -4,6 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { AuthService } from '../../auth/auth.service';
+import { RATE_LIMITED_TEXT } from '../accounts/labels';
 import { TotpSetupStep } from '../totp/totp-setup';
 
 @Component({
@@ -65,6 +66,9 @@ export class SetupPage {
           break;
         case 'rejected':
           this.message.set('Die Einrichtung hat nicht geklappt.');
+          break;
+        case 'rate-limited':
+          this.message.set(RATE_LIMITED_TEXT);
           break;
         case 'unavailable':
           this.message.set('Der Dienst ist gerade nicht erreichbar.');
