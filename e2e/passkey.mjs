@@ -411,7 +411,9 @@ try {
   assert.equal((await me(memberSecond.value)).status, 401);
   await enterCode(totpCode(secret, Math.floor(Date.now() / 30_000) + 1));
   await member.sees('hilft nur Warten');
-  assert.equal(await member.sessionCookie(), undefined);
+  // Im Browser liegt noch das alte Cookie; es kam kein neues, und das alte gilt nicht mehr.
+  assert.equal((await member.sessionCookie()).value, memberSecond.value);
+  assert.equal((await me(memberSecond.value)).status, 401);
   step('Admin sperrt das Mitglied: Session ungültig, neue Anmeldung abgewiesen');
 
   const linkToken = tokenOf(link);
