@@ -22,6 +22,8 @@ const ENVELOPE_CODES: Record<ApiCode, true> = {
   CHANGE_NOT_ALLOWED: true,
   TOTP_CODE_INVALID: true,
   LOGIN_TOO_OLD: true,
+  CSRF_TOKEN_INVALID: true,
+  RATE_LIMITED: true,
 };
 
 export function isRecord(value: unknown): value is Record<string, unknown> {

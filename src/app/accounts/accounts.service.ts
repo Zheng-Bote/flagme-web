@@ -22,6 +22,7 @@ export type FailureKind =
   | 'user-name-taken'
   | 'group-name-taken'
   | 'not-allowed'
+  | 'rate-limited'
   | 'unavailable';
 
 export type Failed = { readonly kind: FailureKind };
@@ -44,6 +45,7 @@ const FAILURES: Partial<Record<ApiCode, FailureKind>> = {
   USER_NAME_TAKEN: 'user-name-taken',
   GROUP_NAME_TAKEN: 'group-name-taken',
   CHANGE_NOT_ALLOWED: 'not-allowed',
+  RATE_LIMITED: 'rate-limited',
 };
 
 const ROLES: Record<Role, true> = { viewer: true, editor: true, admin: true };

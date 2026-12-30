@@ -550,6 +550,7 @@ describe('AuthService', () => {
       ['LOGIN_TOO_OLD', 403, 'login-too-old'],
       ['UNAUTHENTICATED', 401, 'unauthenticated'],
       ['CHANGE_NOT_ALLOWED', 409, 'not-allowed'],
+      ['RATE_LIMITED', 429, 'rate-limited'],
       ['SERVICE_UNAVAILABLE', 503, 'unavailable'],
     ] as const) {
       const refusal = envelope(null, code, status);
@@ -575,5 +576,22 @@ describe('AuthService', () => {
     http.expectOne('/api/v1/me').flush(envelope({ userId: USER_ID, permissions: [] }));
     await me;
     expect(service.account()?.hasTotp).toBe(true);
+  });
+
+  it('says when there were too many requests, for every call', async () => {
+    installWebAuthn();
+    for (const [ask, url] of [
+      [() => service.me(), '/api/v1/me'],
+      [() => service.setup('t'), '/api/v1/setup/start'],
+      [() => service.login(), '/api/v1/login/start'],
+      [() => service.loginWithTotp('eva', '123456'), '/api/v1/login/totp'],
+      [() => service.logout(), '/api/v1/logout'],
+    ] as const) {
+      const asked = ask();
+      http
+        .expectOne(url)
+        .flush(envelope(null, 'RATE_LIMITED', 429), { status: 429, statusText: 'Zu viele' });
+      expect(await asked, url).toEqual({ kind: 'rate-limited' });
+    }
   });
 });

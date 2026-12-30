@@ -143,6 +143,7 @@ describe('AccountsService', () => {
       ['USER_NAME_TAKEN', 409, 'user-name-taken'],
       ['GROUP_NAME_TAKEN', 409, 'group-name-taken'],
       ['CHANGE_NOT_ALLOWED', 409, 'not-allowed'],
+      ['RATE_LIMITED', 429, 'rate-limited'],
       ['SERVICE_UNAVAILABLE', 503, 'unavailable'],
     ];
     for (const [code, status, kind] of cases) {

@@ -34,7 +34,11 @@ API-Typen aus `contracts/api.yaml` neu erzeugen:
 npm run gen:api
 ```
 
-`contracts/api.yaml` ist eine unveränderte Kopie aus dem Haupt-Repo, Git-Tag `contracts-v0.8.0`.
+`contracts/api.yaml` ist eine unveränderte Kopie aus dem Haupt-Repo, Git-Tag `contracts-v0.9.0`.
+
+## CSRF-Token
+
+`src/app/api/csrf.interceptor.ts` holt vor der ersten ändernden Anfrage ein Token von `/api/v1/csrf` und schickt es mit jeder weiteren als `X-CSRF-Token` mit, nur an die eigene Adresse. Lehnt die api es ab, holt er ein neues und wiederholt die Anfrage genau einmal. Dienste und Seiten müssen nichts davon wissen.
 
 ## Seiten
 

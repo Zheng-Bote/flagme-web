@@ -11,13 +11,14 @@ import {
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { AuthService, type AuthOutcome } from '../../auth/auth.service';
-import { FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../accounts/labels';
+import { FIELD, PRIMARY_BUTTON, RATE_LIMITED_TEXT, SECONDARY_BUTTON } from '../accounts/labels';
 import { CODE_PATTERN, TotpSetupStep, plainCode } from '../totp/totp-setup';
 
 type HomeState =
   | { readonly kind: 'loading' }
   | { readonly kind: 'authenticated'; readonly userId: string }
   | { readonly kind: 'unauthenticated' }
+  | { readonly kind: 'rate-limited' }
   | { readonly kind: 'unavailable' };
 
 @Component({
@@ -33,6 +34,7 @@ export class HomePage {
   protected readonly field = FIELD;
   protected readonly primaryButton = PRIMARY_BUTTON;
   protected readonly secondaryButton = SECONDARY_BUTTON;
+  protected readonly rateLimitedText = RATE_LIMITED_TEXT;
 
   protected readonly state = signal<HomeState>({ kind: 'loading' });
   protected readonly busy = signal(false);
@@ -71,10 +73,8 @@ export class HomePage {
 
     if (result.kind === 'authenticated') {
       this.state.set({ kind: 'authenticated', userId: result.userId });
-    } else if (result.kind === 'unauthenticated') {
-      this.state.set({ kind: 'unauthenticated' });
     } else {
-      this.state.set({ kind: 'unavailable' });
+      this.state.set({ kind: result.kind });
     }
   }
 
@@ -167,6 +167,9 @@ export class HomePage {
         case 'link-invalid':
           this.message.set('Dieser Link gilt nicht oder nicht mehr.');
           break;
+        case 'rate-limited':
+          this.message.set(RATE_LIMITED_TEXT);
+          break;
         case 'unavailable':
           this.message.set('Der Dienst ist gerade nicht erreichbar.');
           break;
@@ -193,7 +196,9 @@ export class HomePage {
       if (result.kind === 'success') {
         this.showLoggedOut();
       } else {
-        this.message.set('Das Abmelden hat nicht geklappt.');
+        this.message.set(
+          result.kind === 'rate-limited' ? RATE_LIMITED_TEXT : 'Das Abmelden hat nicht geklappt.',
+        );
       }
     } finally {
       this.busy.set(false);

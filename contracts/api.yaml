@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FlagMe API
-  version: 0.8.0
+  version: 0.9.0
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -22,12 +22,47 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HealthResponse'
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '503':
           description: Mindestens ein Teil ist nicht gesund; `data` nennt welcher.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HealthResponse'
+  /api/v1/csrf:
+    get:
+      operationId: getCsrfToken
+      summary: Token gegen fremde Seiten; jede Anfrage außer GET und HEAD schickt es als `X-CSRF-Token` mit, auch vor der Anmeldung
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: Token; mit gültigem Cookie immer dasselbe
+          headers:
+            Set-Cookie:
+              description: Cookie `__Host-flagme_csrf` mit demselben Token; fehlt, wenn die Anfrage schon ein gültiges mitschickt
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CsrfTokenResponse'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          description: '`INTERNAL_ERROR`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '503':
+          description: '`SERVICE_UNAVAILABLE`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
   /api/v1/setup/start:
     post:
       operationId: startSetup
@@ -35,6 +70,7 @@ paths:
       security: []
       parameters:
         - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -54,12 +90,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Envelope'
+        '403':
+          $ref: '#/components/responses/CsrfTokenInvalid'
         '410':
           description: '`SETUP_LINK_INVALID`, Link unbekannt, abgelaufen, ersetzt oder benutzt'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Envelope'
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '500':
           description: '`INTERNAL_ERROR`'
           content:
@@ -79,6 +119,7 @@ paths:
       security: []
       parameters:
         - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -103,6 +144,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Envelope'
+        '403':
+          $ref: '#/components/responses/CsrfTokenInvalid'
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '500':
           description: '`INTERNAL_ERROR`'
           content:
@@ -122,6 +167,7 @@ paths:
       security: []
       parameters:
         - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
       responses:
         '200':
           description: Optionen für `navigator.credentials.get`
@@ -129,6 +175,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CeremonyResponse'
+        '403':
+          $ref: '#/components/responses/CsrfTokenInvalid'
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '500':
           description: '`INTERNAL_ERROR`'
           content:
@@ -148,6 +198,7 @@ paths:
       security: []
       parameters:
         - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -178,6 +229,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Envelope'
+        '403':
+          $ref: '#/components/responses/CsrfTokenInvalid'
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '500':
           description: '`INTERNAL_ERROR`'
           content:
@@ -197,6 +252,7 @@ paths:
       security: []
       parameters:
         - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -227,6 +283,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Envelope'
+        '403':
+          $ref: '#/components/responses/CsrfTokenInvalid'
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '500':
           description: '`INTERNAL_ERROR`'
           content:
@@ -246,6 +306,7 @@ paths:
       security: []
       parameters:
         - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
       responses:
         '200':
           description: Abgemeldet
@@ -258,6 +319,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Envelope'
+        '403':
+          $ref: '#/components/responses/CsrfTokenInvalid'
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '500':
           description: '`INTERNAL_ERROR`'
           content:
@@ -291,6 +356,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Envelope'
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '500':
           description: '`INTERNAL_ERROR`'
           content:
@@ -311,6 +378,7 @@ paths:
         - session: []
       parameters:
         - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -337,7 +405,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Envelope'
         '403':
-          description: '`LOGIN_TOO_OLD`, die Anmeldung ist älter als 10 Minuten'
+          description: '`LOGIN_TOO_OLD`, die Anmeldung ist älter als 10 Minuten; oder `CSRF_TOKEN_INVALID`'
           content:
             application/json:
               schema:
@@ -348,6 +416,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Envelope'
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '500':
           description: '`INTERNAL_ERROR`'
           content:
@@ -368,6 +438,7 @@ paths:
         - session: []
       parameters:
         - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -394,7 +465,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Envelope'
         '403':
-          description: '`LOGIN_TOO_OLD`, die Anmeldung ist älter als 10 Minuten'
+          description: '`LOGIN_TOO_OLD`, die Anmeldung ist älter als 10 Minuten; oder `CSRF_TOKEN_INVALID`'
           content:
             application/json:
               schema:
@@ -405,6 +476,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Envelope'
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '500':
           description: '`INTERNAL_ERROR`'
           content:
@@ -452,6 +525,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Envelope'
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '500':
           description: '`INTERNAL_ERROR`'
           content:
@@ -471,6 +546,7 @@ paths:
         - session: []
       parameters:
         - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -497,7 +573,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Envelope'
         '403':
-          description: '`FORBIDDEN`, die Berechtigung fehlt'
+          description: '`FORBIDDEN`, die Berechtigung fehlt; oder `CSRF_TOKEN_INVALID`'
           content:
             application/json:
               schema:
@@ -508,6 +584,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Envelope'
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '500':
           description: '`INTERNAL_ERROR`'
           content:
@@ -528,6 +606,7 @@ paths:
         - session: []
       parameters:
         - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/AccountId'
       requestBody:
         required: true
@@ -555,7 +634,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Envelope'
         '403':
-          description: '`FORBIDDEN`, die Berechtigung fehlt'
+          description: '`FORBIDDEN`, die Berechtigung fehlt; oder `CSRF_TOKEN_INVALID`'
           content:
             application/json:
               schema:
@@ -572,6 +651,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Envelope'
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '500':
           description: '`INTERNAL_ERROR`'
           content:
@@ -592,6 +673,7 @@ paths:
         - session: []
       parameters:
         - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/AccountId'
       requestBody:
         required: true
@@ -619,7 +701,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Envelope'
         '403':
-          description: '`FORBIDDEN`, die Berechtigung fehlt'
+          description: '`FORBIDDEN`, die Berechtigung fehlt; oder `CSRF_TOKEN_INVALID`'
           content:
             application/json:
               schema:
@@ -636,6 +718,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Envelope'
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '500':
           description: '`INTERNAL_ERROR`'
           content:
@@ -656,6 +740,7 @@ paths:
         - session: []
       parameters:
         - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/AccountId'
       requestBody:
         required: true
@@ -683,7 +768,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Envelope'
         '403':
-          description: '`FORBIDDEN`, die Berechtigung fehlt'
+          description: '`FORBIDDEN`, die Berechtigung fehlt; oder `CSRF_TOKEN_INVALID`'
           content:
             application/json:
               schema:
@@ -700,6 +785,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Envelope'
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '500':
           description: '`INTERNAL_ERROR`'
           content:
@@ -747,6 +834,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Envelope'
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '500':
           description: '`INTERNAL_ERROR`'
           content:
@@ -766,6 +855,7 @@ paths:
         - session: []
       parameters:
         - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -792,7 +882,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Envelope'
         '403':
-          description: '`FORBIDDEN`, die Berechtigung fehlt'
+          description: '`FORBIDDEN`, die Berechtigung fehlt; oder `CSRF_TOKEN_INVALID`'
           content:
             application/json:
               schema:
@@ -803,6 +893,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Envelope'
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '500':
           description: '`INTERNAL_ERROR`'
           content:
@@ -830,6 +922,13 @@ components:
       schema:
         type: string
         format: uuid
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      description: Token aus `GET /api/v1/csrf`; muss gleich dem Cookie `__Host-flagme_csrf` sein.
+      schema:
+        type: string
     AccountId:
       name: accountId
       in: path
@@ -855,6 +954,25 @@ components:
         minimum: 0
         maximum: 4294967295
         default: 0
+  responses:
+    CsrfTokenInvalid:
+      description: '`CSRF_TOKEN_INVALID`, Header oder Cookie fehlt, ist doppelt oder verschieden; nichts ist geändert. Ein neues Token holen und einmal wiederholen.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Envelope'
+    RateLimited:
+      description: '`RATE_LIMITED`, zu viele Anfragen von dieser Adresse oder mit dieser Session; nichts ist geändert'
+      headers:
+        Retry-After:
+          description: Sekunden, nach denen wieder eine Anfrage erlaubt ist
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Envelope'
   schemas:
     Code:
       type: string
@@ -877,6 +995,8 @@ components:
         - CHANGE_NOT_ALLOWED
         - TOTP_CODE_INVALID
         - LOGIN_TOO_OLD
+        - CSRF_TOKEN_INVALID
+        - RATE_LIMITED
     Meta:
       type: object
       required: [timestamp, version]
@@ -940,6 +1060,20 @@ components:
           properties:
             data:
               $ref: '#/components/schemas/Health'
+    CsrfToken:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          description: Geheim; nur für den Header `X-CSRF-Token`
+    CsrfTokenResponse:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/CsrfToken'
     SetupStartRequest:
       type: object
       required: [token]

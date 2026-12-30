@@ -105,8 +105,15 @@
             </button>
           </form>
         }
+        @case ('rate-limited')
         @case ('unavailable') {
-          <p role="alert" class="text-destructive">Der Dienst ist gerade nicht erreichbar.</p>
+          <p role="alert" class="text-destructive">
+            {{
+              state().kind === 'rate-limited'
+                ? rateLimitedText
+                : 'Der Dienst ist gerade nicht erreichbar.'
+            }}
+          </p>
           <button
             type="button"
             class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"

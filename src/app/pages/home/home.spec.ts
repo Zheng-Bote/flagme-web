@@ -328,4 +328,24 @@ describe('HomePage', () => {
     expect(logout).toHaveBeenCalledOnce();
     expect(buttonByText(element, 'Mit Passkey anmelden')).toBeDefined();
   });
+
+  it('explains too many requests when loading, logging in and logging out', async () => {
+    const alert = (fixture: { nativeElement: HTMLElement }) =>
+      fixture.nativeElement.querySelector('[role="alert"]')?.textContent;
+    const loading = await createWithMe({ kind: 'rate-limited' });
+    expect(alert(loading)).toContain('zu viele Anfragen');
+    expect(buttonByText(loading.nativeElement, 'Erneut versuchen')).toBeDefined();
+
+    login.mockResolvedValue({ kind: 'rate-limited' });
+    const loggingIn = await createWithMe({ kind: 'unauthenticated' });
+    buttonByText(loggingIn.nativeElement, 'Mit Passkey anmelden').click();
+    await settle(loggingIn);
+    expect(alert(loggingIn)).toContain('zu viele Anfragen');
+
+    logout.mockResolvedValue({ kind: 'rate-limited' });
+    const loggingOut = await createWithMe({ kind: 'authenticated', userId: USER_ID });
+    buttonByText(loggingOut.nativeElement, 'Abmelden').click();
+    await settle(loggingOut);
+    expect(alert(loggingOut)).toContain('zu viele Anfragen');
+  });
 });

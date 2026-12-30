@@ -36,7 +36,8 @@ import {
   STATUS_LABELS,
 } from './labels';
 
-type PageState = 'loading' | 'ready' | 'unauthenticated' | 'forbidden' | 'unavailable';
+type PageState =
+  'loading' | 'ready' | 'unauthenticated' | 'forbidden' | 'rate-limited' | 'unavailable';
 
 /** Wo eine Meldung hingehört. */
 type Place = 'create' | 'group' | 'list' | 'edit' | 'reset';
@@ -59,6 +60,7 @@ export class AccountsPage {
   private readonly service = inject(AccountsService);
   private readonly injector = inject(Injector);
 
+  protected readonly failureTexts = FAILURE_TEXTS;
   protected readonly roles = ROLES;
   protected readonly roleLabels = ROLE_LABELS;
   protected readonly statusLabels = STATUS_LABELS;
@@ -397,7 +399,7 @@ export class AccountsPage {
       this.groups.set(groups.value);
       this.state.set('ready');
     } else if (failed.kind !== 'success') {
-      if (place && failed.kind === 'unavailable') {
+      if (place && (failed.kind === 'unavailable' || failed.kind === 'rate-limited')) {
         this.fail(place, failed);
       } else {
         this.leave(failed);
@@ -420,12 +422,10 @@ export class AccountsPage {
     this.link.set(null);
     this.editing.set(null);
     this.confirming.set(null);
-    this.state.set(
-      failed.kind === 'unauthenticated' || failed.kind === 'forbidden'
-        ? failed.kind
-        : 'unavailable',
-    );
-    if (this.state() !== 'unavailable') {
+    const { kind } = failed;
+    const known = kind === 'unauthenticated' || kind === 'forbidden';
+    this.state.set(known || kind === 'rate-limited' ? kind : 'unavailable');
+    if (known) {
       // Auch das Menü soll wissen, was noch gilt.
       void this.auth.me();
     }

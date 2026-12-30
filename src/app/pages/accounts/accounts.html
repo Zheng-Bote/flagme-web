@@ -12,8 +12,11 @@
     @case ('forbidden') {
       <p role="alert">Dafür fehlt dir die Berechtigung.</p>
     }
+    @case ('rate-limited')
     @case ('unavailable') {
-      <p role="alert" class="text-destructive">Der Dienst ist gerade nicht erreichbar.</p>
+      <p role="alert" class="text-destructive">
+        {{ failureTexts[state() === 'rate-limited' ? 'rate-limited' : 'unavailable'] }}
+      </p>
       <button type="button" class="self-start" [class]="primaryButton" (click)="start()">
         Erneut versuchen
       </button>

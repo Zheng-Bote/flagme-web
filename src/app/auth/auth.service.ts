@@ -10,25 +10,32 @@ export type AuthOutcome =
   | { readonly kind: 'already-registered' }
   | { readonly kind: 'link-invalid' }
   | { readonly kind: 'rejected' }
+  | { readonly kind: 'rate-limited' }
   | { readonly kind: 'unavailable' }
   | { readonly kind: 'unsupported' };
 
 export type MeOutcome =
   | { readonly kind: 'authenticated'; readonly userId: string }
   | { readonly kind: 'unauthenticated' }
+  | { readonly kind: 'rate-limited' }
   | { readonly kind: 'unavailable' };
 
 export type TotpSetup = components['schemas']['TotpSetup'];
 
 export type TotpFailure =
-  'code-invalid' | 'login-too-old' | 'unauthenticated' | 'not-allowed' | 'unavailable';
+  | 'code-invalid'
+  | 'login-too-old'
+  | 'unauthenticated'
+  | 'not-allowed'
+  | 'rate-limited'
+  | 'unavailable';
 
 export type TotpStartOutcome =
   { readonly kind: 'success'; readonly setup: TotpSetup } | { readonly kind: TotpFailure };
 
 export type TotpFinishOutcome = { readonly kind: 'success' } | { readonly kind: TotpFailure };
 
-export type LogoutOutcome = { readonly kind: 'success' } | { readonly kind: 'unavailable' };
+export type LogoutOutcome = { readonly kind: 'success' | 'rate-limited' | 'unavailable' };
 
 type Ceremony = components['schemas']['Ceremony'];
 type CeremonyFinishRequest = components['schemas']['CeremonyFinishRequest'];
@@ -103,6 +110,10 @@ function parseOk(value: unknown): true | null {
   return isEnvelope(value) && value.code === 'OK' ? true : null;
 }
 
+function isRateLimited(result: PostOutcome<unknown>): boolean {
+  return result.kind === 'http-error' && result.code === 'RATE_LIMITED';
+}
+
 function errorName(error: unknown): string | null {
   if (!isRecord(error)) {
     return null;
@@ -175,6 +186,9 @@ export class AuthService {
       if (error instanceof HttpErrorResponse && error.status === 401) {
         know(null);
         return { kind: 'unauthenticated' };
+      }
+      if (error instanceof HttpErrorResponse && envelopeCodeOf(error.error) === 'RATE_LIMITED') {
+        return { kind: 'rate-limited' };
       }
       return { kind: 'unavailable' };
     }
@@ -309,7 +323,7 @@ export class AuthService {
     const result = await this.postJson('/api/v1/logout', null, parseOk);
 
     if (result.kind !== 'ok') {
-      return { kind: 'unavailable' };
+      return { kind: isRateLimited(result) ? 'rate-limited' : 'unavailable' };
     }
 
     this.changeAccount(null);
@@ -401,6 +415,8 @@ export class AuthService {
         return 'unauthenticated';
       case 'CHANGE_NOT_ALLOWED':
         return 'not-allowed';
+      case 'RATE_LIMITED':
+        return 'rate-limited';
       default:
         return 'unavailable';
     }
@@ -411,6 +427,10 @@ export class AuthService {
   ): AuthOutcome {
     if (result.kind === 'unavailable') {
       return { kind: 'unavailable' };
+    }
+
+    if (isRateLimited(result)) {
+      return { kind: 'rate-limited' };
     }
 
     if (result.code === 'SETUP_LINK_INVALID') {
