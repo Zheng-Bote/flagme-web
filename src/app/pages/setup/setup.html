@@ -1,11 +1,22 @@
 <main class="mx-auto flex min-h-[calc(100dvh-4rem)] max-w-xl flex-col justify-center gap-6 p-6">
   <hlm-card>
     <hlm-card-header>
-      <h1 hlmCardTitle class="text-2xl">Passkey einrichten</h1>
+      <h1 hlmCardTitle class="text-2xl">
+        {{ passkeyDone() ? 'Passkey eingerichtet' : 'Passkey einrichten' }}
+      </h1>
       <p hlmCardDescription>Einrichtung mit deinem persönlichen Link</p>
     </hlm-card-header>
     <div hlmCardContent class="flex flex-col items-start gap-4">
-      @if (!hasToken()) {
+      @if (passkeyDone()) {
+        <p role="status">Dein Passkey ist eingerichtet, und du bist angemeldet.</p>
+        <app-totp-setup
+          class="w-full"
+          skipLabel="Überspringen"
+          (finished)="leave()"
+          (skipped)="leave()"
+          (loggedOut)="leave()"
+        />
+      } @else if (!hasToken()) {
         <p role="alert" class="text-destructive">
           Für die Einrichtung ist der vollständige Link nötig.
         </p>

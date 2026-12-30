@@ -2,6 +2,7 @@
 // Aufruf: `deploy/dev/flagme e2e` im Haupt-Repo.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHmac } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,6 +28,20 @@ async function until(what, probe, seconds = 15) {
   }
   throw new Error(`Zeit abgelaufen: ${what}`, { cause: last });
 }
+
+/** Code nach RFC 6238, wie ihn eine Authenticator-App zeigt, für diesen Zeitschritt. */
+function totpCode(secret, timeStep) {
+  const bits = [...secret]
+    .map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0'))
+    .join('');
+  const key = Buffer.from(bits.match(/.{8}/g).map((byte) => parseInt(byte, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(timeStep));
+  const hash = createHmac('sha1', key).update(counter).digest();
+  const number = hash.readUInt32BE(hash.at(-1) & 15) & 0x7fffffff;
+  return String(number % 1_000_000).padStart(6, '0');
+}
+assert.equal(totpCode('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 1), '287082'); // Prüfwert aus RFC 6238
 
 function step(text) {
   console.log(`ok  ${text}`);
@@ -184,6 +199,8 @@ try {
   step('Link geöffnet, Token ist aus der Adresszeile entfernt');
 
   await click('Passkey einrichten');
+  await sees('Scanne den QR-Code');
+  await click('Überspringen');
   await sees('Du bist angemeldet.');
   const first = await sessionCookie();
   assert.ok(first, 'Session-Cookie fehlt');
@@ -194,6 +211,7 @@ try {
   assert.equal(await evaluate('document.cookie'), '');
   const before = await me(first.value);
   assert.equal(before.status, 200);
+  assert.equal(before.body.data.hasTotp, false);
   const { credentials } = await page('WebAuthn.getCredentials', { authenticatorId });
   assert.equal(credentials.length, 1);
   assert.equal(credentials[0].isResidentCredential, true);
@@ -206,7 +224,7 @@ try {
     events.push(...entries.map((entry) => ({ accountId, requestId, ...entry })));
   };
   happened('POST /api/v1/setup/finish', { kind: 'passkey_registered' }, { kind: 'signed_in' });
-  step('Passkey eingerichtet und angemeldet');
+  step('Passkey eingerichtet, TOTP übersprungen und angemeldet');
 
   await click('Abmelden');
   await until('Anmeldeknopf', () =>
@@ -301,7 +319,7 @@ try {
   const member = await openTab(browserContextId);
   await member.open(memberLink);
   await member.click('Passkey einrichten');
-  await member.sees('Du bist angemeldet.');
+  await member.sees('Scanne den QR-Code');
   const memberFirst = await member.sessionCookie();
   const byMember = { accountId: eva.id };
   happened(
@@ -309,15 +327,58 @@ try {
     { kind: 'passkey_registered', ...byMember },
     { kind: 'signed_in', ...byMember },
   );
+  assert.ok(
+    await member.evaluate(`document.querySelector('svg[role=img] path').getBBox().width > 20`),
+  );
+  const secret = await member.evaluate(
+    `document.querySelector('[data-testid=secret]').textContent.trim()`,
+  );
+  assert.match(secret, /^[A-Z2-7]{32}$/);
+  const timeStep = Math.floor(Date.now() / 30_000);
+  const wrongCode = totpCode(secret, timeStep + 1000);
+  await member.enter('#totp-setup-code', wrongCode);
+  await member.click('Code bestätigen');
+  await member.sees('Der Code stimmt nicht.');
+  const setupCode = totpCode(secret, timeStep);
+  await member.enter('#totp-setup-code', setupCode);
+  await member.click('Code bestätigen');
+  await member.sees('Du bist angemeldet.');
+  assert.equal(await member.evaluate(`document.body.innerText.includes('einrichten')`), false);
+  assert.equal((await me(memberFirst.value)).body.data.hasTotp, true);
+  happened('POST /api/v1/totp/finish', { kind: 'totp_registered', ...byMember });
   await member.click('Abmelden');
-  await member.sees('Mit Passkey anmelden');
+  await member.sees('Mit Code anmelden');
   happened('POST /api/v1/logout', { kind: 'signed_out', ...byMember });
+  step('Mitglied richtet Passkey und TOTP ein');
+
+  // Der Code der Bestätigung ist verbraucht; der nächste gilt wegen der erlaubten Abweichung schon.
+  const loginCode = totpCode(secret, timeStep + 1);
+  const enterCode = async (code) => {
+    await member.enter('#login-user-name', 'eva');
+    await member.enter('#login-code', code);
+    await member.click('Mit Code anmelden');
+  };
+  await enterCode(setupCode);
+  await member.sees('hilft nur Warten');
+  await enterCode(loginCode);
+  await member.sees('Du bist angemeldet.');
+  const memberTotp = await member.sessionCookie();
+  assert.equal((await me(memberTotp.value)).body.data.userId, eva.id);
+  happened('POST /api/v1/login/totp', { kind: 'signed_in', ...byMember });
+  await member.click('Abmelden');
+  await member.sees('Mit Code anmelden');
+  happened('POST /api/v1/logout', { kind: 'signed_out', ...byMember });
+  await enterCode(loginCode);
+  await member.sees('hilft nur Warten');
+  assert.equal(await member.sessionCookie(), undefined);
+  step('Mitglied meldet sich mit Name und Code an, benutzte Codes werden abgewiesen');
+
   await member.click('Mit Passkey anmelden');
   await member.sees('Du bist angemeldet.');
   happened('POST /api/v1/login/finish', { kind: 'signed_in', ...byMember });
   const memberSecond = await member.sessionCookie();
   assert.equal((await me(memberSecond.value)).body.data.userId, eva.id);
-  step('Mitglied richtet seinen Passkey ein und meldet sich damit an');
+  step('Mitglied meldet sich auch mit seinem Passkey an');
 
   assert.equal(await member.evaluate(`document.querySelector('nav a[href^="/admin"]')`), null);
   await member.open(new URL('/admin/accounts', link));
@@ -348,20 +409,26 @@ try {
   await member.click('Mit Passkey anmelden');
   await member.sees('Die Anmeldung hat nicht geklappt.');
   assert.equal((await me(memberSecond.value)).status, 401);
+  await enterCode(totpCode(secret, Math.floor(Date.now() / 30_000) + 1));
+  await member.sees('hilft nur Warten');
+  assert.equal(await member.sessionCookie(), undefined);
   step('Admin sperrt das Mitglied: Session ungültig, neue Anmeldung abgewiesen');
 
   const linkToken = tokenOf(link);
-  const tokens = [linkToken, tokenOf(memberLink), first, second, memberFirst, memberSecond].map(
-    (token) => token?.value ?? token,
-  );
+  const cookies = [first, second, memberFirst, memberTotp, memberSecond];
+  const tokens = [linkToken, tokenOf(memberLink), secret, ...cookies.map((c) => c?.value)];
   assert.ok(tokens.every((token) => typeof token === 'string' && token) && logs.length > 0);
   for (const file of logs) {
     const text = await readFile(file, 'utf8');
     for (const token of tokens) {
       assert.ok(!text.includes(token), `Token im Log ${file}`);
     }
+    // Nur als eigene Angabe: Sechs Ziffern kommen zufällig auch in Zeitstempeln vor.
+    for (const code of [wrongCode, setupCode, loginCode]) {
+      assert.doesNotMatch(text, new RegExp(`(?<![\\w.-])${code}(?!\\w)`), `Code im Log ${file}`);
+    }
   }
-  step('kein Token in den Logs');
+  step('kein Token, TOTP-Geheimnis oder Code in den Logs');
   // Was jetzt im Audit-Log stehen muss; verglichen wird nach diesem Ablauf.
   if (process.env.FLAGME_E2E_EVENTS) {
     await writeFile(process.env.FLAGME_E2E_EVENTS, JSON.stringify(events));

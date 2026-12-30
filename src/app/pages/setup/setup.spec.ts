@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthService, type AuthOutcome } from '../../auth/auth.service';
+import { AuthService, type AuthOutcome, type TotpStartOutcome } from '../../auth/auth.service';
 import { SetupPage } from './setup';
 
 const USER_ID = '22222222-2222-4222-8222-222222222222';
@@ -52,12 +52,26 @@ async function open(url: string) {
 
 describe('SetupPage', () => {
   const setup = vi.fn(async (_token: string): Promise<AuthOutcome> => ({ kind: 'cancelled' }));
-  const authService = { setup, me: vi.fn(), login: vi.fn(), logout: vi.fn() };
+  const startTotp = vi.fn(async (): Promise<TotpStartOutcome> => ({
+    kind: 'success',
+    setup: { secret: 'GEZDGNBV', qrRows: ['1'] },
+  }));
+  const finishTotp = vi.fn(async () => ({ kind: 'success' }) as const);
+  const authService = {
+    setup,
+    me: vi.fn(),
+    login: vi.fn(),
+    logout: vi.fn(),
+    startTotp,
+    finishTotp,
+  };
 
   beforeEach(async () => {
     localStorage.clear();
     sessionStorage.clear();
     setup.mockReset();
+    startTotp.mockClear();
+    finishTotp.mockClear();
     setup.mockResolvedValue({ kind: 'cancelled' });
 
     await TestBed.configureTestingModule({
@@ -102,7 +116,7 @@ describe('SetupPage', () => {
     expect(setup).not.toHaveBeenCalled();
   });
 
-  it('runs setup on click and navigates to / after success', async () => {
+  it('offers TOTP after the passkey and navigates to / when skipped', async () => {
     setup.mockResolvedValue({ kind: 'success', userId: USER_ID });
     const fixture = await open('/setup#token=setup-token');
     const element = fixture.routeNativeElement as HTMLElement;
@@ -114,6 +128,30 @@ describe('SetupPage', () => {
 
     expect(setup).toHaveBeenCalledOnce();
     expect(setup).toHaveBeenCalledWith('setup-token');
+    expect(TestBed.inject(Router).url).toBe('/setup');
+    expect(element.querySelector('h1')?.textContent).toContain('Passkey eingerichtet');
+    expect(startTotp).toHaveBeenCalledOnce();
+
+    buttonByText(element, 'Überspringen')?.click();
+    await settle(fixture);
+    expect(finishTotp).not.toHaveBeenCalled();
+    expect(TestBed.inject(Router).url).toBe('/');
+  });
+
+  it('navigates to / after TOTP is confirmed', async () => {
+    setup.mockResolvedValue({ kind: 'success', userId: USER_ID });
+    const fixture = await open('/setup#token=setup-token');
+    const element = fixture.routeNativeElement as HTMLElement;
+    buttonByText(element, 'Passkey einrichten')?.click();
+    await settle(fixture);
+    await settle(fixture);
+
+    const code = element.querySelector<HTMLInputElement>('#totp-setup-code')!;
+    code.value = '123456';
+    code.dispatchEvent(new Event('input'));
+    buttonByText(element, 'Code bestätigen')?.click();
+    await settle(fixture);
+    expect(finishTotp).toHaveBeenCalledExactlyOnceWith('123456');
     expect(TestBed.inject(Router).url).toBe('/');
   });
 

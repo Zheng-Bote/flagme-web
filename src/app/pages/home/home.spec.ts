@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -5,6 +6,7 @@ import {
   type AuthOutcome,
   type LogoutOutcome,
   type MeOutcome,
+  type TotpStartOutcome,
 } from '../../auth/auth.service';
 import { HomePage } from './home';
 
@@ -39,9 +41,27 @@ describe('HomePage', () => {
   const me = vi.fn(async (): Promise<MeOutcome> => ({ kind: 'unauthenticated' }));
   const login = vi.fn(async (): Promise<AuthOutcome> => ({ kind: 'cancelled' }));
   const logout = vi.fn(async (): Promise<LogoutOutcome> => ({ kind: 'success' }));
-  const authService = { me, login, logout, setup: vi.fn() };
+  const loginWithTotp = vi.fn(async (_name: string, _code: string): Promise<AuthOutcome> => ({
+    kind: 'rejected',
+  }));
+  const startTotp = vi.fn(async (): Promise<TotpStartOutcome> => ({ kind: 'login-too-old' }));
+  const finishTotp = vi.fn(async () => ({ kind: 'success' }) as const);
+  const account = signal<{ userId: string; permissions: string[]; hasTotp: boolean } | null>(null);
+  const authService = {
+    me,
+    login,
+    logout,
+    setup: vi.fn(),
+    loginWithTotp,
+    startTotp,
+    finishTotp,
+    account,
+  };
 
   beforeEach(async () => {
+    account.set(null);
+    loginWithTotp.mockReset().mockResolvedValue({ kind: 'rejected' });
+    startTotp.mockReset().mockResolvedValue({ kind: 'login-too-old' });
     me.mockReset();
     me.mockResolvedValue({ kind: 'unauthenticated' });
     login.mockReset();
@@ -212,5 +232,100 @@ describe('HomePage', () => {
       'Das Abmelden hat nicht geklappt.',
     );
     expect(buttonByText(element, 'Abmelden')).toBeDefined();
+  });
+
+  function fill(element: HTMLElement, name: string, code: string): void {
+    for (const [selector, value] of [
+      ['#login-user-name', name],
+      ['#login-code', code],
+    ]) {
+      const field = element.querySelector<HTMLInputElement>(selector)!;
+      field.value = value;
+      field.dispatchEvent(new Event('input'));
+    }
+  }
+
+  it('logs in with user name and code', async () => {
+    const fixture = await createWithMe({ kind: 'unauthenticated' });
+    loginWithTotp.mockResolvedValue({ kind: 'success', userId: USER_ID });
+    const element = fixture.nativeElement as HTMLElement;
+    for (const id of ['login-user-name', 'login-code']) {
+      expect(element.querySelector(`label[for="${id}"]`)).not.toBeNull();
+    }
+
+    fill(element, ' eva ', '123 456');
+    buttonByText(element, 'Mit Code anmelden').click();
+    await settle(fixture);
+
+    expect(loginWithTotp).toHaveBeenCalledExactlyOnceWith('eva', '123456');
+    expect(element.textContent).toContain('Du bist angemeldet.');
+  });
+
+  it('explains after a rejected code that only waiting or the passkey helps', async () => {
+    const fixture = await createWithMe({ kind: 'unauthenticated' });
+    const element = fixture.nativeElement as HTMLElement;
+
+    fill(element, 'eva', '123456');
+    buttonByText(element, 'Mit Code anmelden').click();
+    await settle(fixture);
+
+    const alert = element.querySelector('[role="alert"]')?.textContent;
+    expect(alert).toContain('hilft nur Warten');
+    expect(alert).toContain('Passkey');
+    expect(element.querySelector<HTMLInputElement>('#login-code')?.value).toBe('');
+    expect(element.querySelector<HTMLInputElement>('#login-user-name')?.value).toBe('eva');
+  });
+
+  it('does not send an incomplete login', async () => {
+    const fixture = await createWithMe({ kind: 'unauthenticated' });
+    const element = fixture.nativeElement as HTMLElement;
+    document.body.append(element);
+
+    fill(element, 'eva', '12345');
+    buttonByText(element, 'Mit Code anmelden').click();
+    await settle(fixture);
+
+    expect(loginWithTotp).not.toHaveBeenCalled();
+    const code = element.querySelector('#login-code');
+    expect(code?.getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(code);
+  });
+
+  it('offers TOTP only to an account without it', async () => {
+    account.set({ userId: USER_ID, permissions: [], hasTotp: true });
+    const fixture = await createWithMe({ kind: 'authenticated', userId: USER_ID });
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.textContent).not.toContain('Authenticator-App einrichten');
+
+    account.set({ userId: USER_ID, permissions: [], hasTotp: false });
+    await settle(fixture);
+    startTotp.mockResolvedValue({
+      kind: 'success',
+      setup: { secret: 'GEZDGNBV', qrRows: ['1'] },
+    });
+    buttonByText(element, 'Authenticator-App einrichten').click();
+    await settle(fixture);
+    await settle(fixture);
+    expect(element.querySelector('app-totp-setup svg')).not.toBeNull();
+
+    buttonByText(element, 'Abbrechen').click();
+    await settle(fixture);
+    expect(element.querySelector('app-totp-setup')).toBeNull();
+    expect(buttonByText(element, 'Authenticator-App einrichten')).toBeDefined();
+  });
+
+  it('returns to the login when setting up TOTP needs a new one', async () => {
+    account.set({ userId: USER_ID, permissions: [], hasTotp: false });
+    const fixture = await createWithMe({ kind: 'authenticated', userId: USER_ID });
+    const element = fixture.nativeElement as HTMLElement;
+    buttonByText(element, 'Authenticator-App einrichten').click();
+    await settle(fixture);
+    await settle(fixture);
+    buttonByText(element, 'Neu anmelden').click();
+    await settle(fixture);
+    await settle(fixture);
+
+    expect(logout).toHaveBeenCalledOnce();
+    expect(buttonByText(element, 'Mit Passkey anmelden')).toBeDefined();
   });
 });

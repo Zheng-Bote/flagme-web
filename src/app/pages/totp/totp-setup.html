@@ -1,0 +1,114 @@
+<section aria-labelledby="totp-heading" class="flex w-full flex-col items-start gap-4">
+  <h2
+    #heading
+    id="totp-heading"
+    tabindex="-1"
+    class="text-lg font-medium focus-visible:outline-none"
+  >
+    Authenticator-App einrichten
+  </h2>
+  <p>
+    Mit einer Authenticator-App meldest du dich auch ohne Passkey an: mit deinem Benutzernamen und
+    einem Code aus der App.
+  </p>
+  @if (setup(); as shown) {
+    <form
+      class="flex w-full flex-col items-start gap-4"
+      (submit)="$event.preventDefault(); confirm()"
+    >
+      <p>Scanne den QR-Code mit der App. Er erscheint nur jetzt.</p>
+      <!-- Immer dunkel auf hell, auch im dunklen Design: Umgekehrt lesen ihn viele Apps nicht. -->
+      <svg
+        role="img"
+        aria-label="QR-Code für die Authenticator-App"
+        class="size-56 max-w-full"
+        shape-rendering="crispEdges"
+        [attr.viewBox]="qrViewBox()"
+      >
+        <rect width="100%" height="100%" fill="#fff" />
+        <path fill="#000" [attr.d]="qrPath()" />
+      </svg>
+      <div class="flex flex-col gap-1">
+        <p class="text-sm font-medium">Oder gib diesen Schlüssel in der App ein</p>
+        <p class="font-mono break-all" data-testid="secret">
+          <!-- prettier-ignore -->
+          @for (group of secretGroups(); track $index) {<span class="mr-2">{{ group }}</span>}
+        </p>
+      </div>
+      <div class="flex w-full flex-col gap-1">
+        <label for="totp-setup-code" class="text-sm font-medium">Code aus der App</label>
+        <p id="totp-setup-hint" class="text-sm text-muted-foreground">
+          Sechs Ziffern. Erst mit dem richtigen Code ist die App eingerichtet.
+        </p>
+        <input
+          #codeField
+          id="totp-setup-code"
+          name="code"
+          type="text"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          enterkeyhint="done"
+          aria-required="true"
+          [attr.aria-describedby]="
+            codeInvalid() ? 'totp-setup-hint totp-setup-error' : 'totp-setup-hint'
+          "
+          [attr.aria-invalid]="codeInvalid() ? 'true' : null"
+          [formControl]="code"
+          [class]="field"
+        />
+      </div>
+      @if (failureText(); as text) {
+        <p id="totp-setup-error" role="alert" class="text-sm text-destructive">{{ text }}</p>
+      }
+      <div class="flex flex-wrap gap-2">
+        <button type="submit" [class]="primaryButton" [attr.aria-disabled]="busy() || null">
+          Code bestätigen
+        </button>
+        <button
+          type="button"
+          [class]="secondaryButton"
+          [attr.aria-disabled]="busy() || null"
+          (click)="skip()"
+        >
+          {{ skipLabel() }}
+        </button>
+      </div>
+    </form>
+  } @else {
+    @if (failureText(); as text) {
+      <p role="alert" class="text-sm text-destructive">{{ text }}</p>
+    } @else {
+      <p role="status">QR-Code wird erstellt …</p>
+    }
+    <div class="flex flex-wrap gap-2">
+      @if (needsLogin()) {
+        <button
+          type="button"
+          [class]="primaryButton"
+          [attr.aria-disabled]="busy() || null"
+          (click)="logInAgain()"
+        >
+          Neu anmelden
+        </button>
+      }
+      @if (canRestart()) {
+        <button
+          type="button"
+          [class]="primaryButton"
+          [attr.aria-disabled]="busy() || null"
+          (click)="restart()"
+        >
+          Neu beginnen
+        </button>
+      }
+      <button
+        type="button"
+        [class]="secondaryButton"
+        [attr.aria-disabled]="busy() || null"
+        (click)="skip()"
+      >
+        {{ skipLabel() }}
+      </button>
+    </div>
+  }
+</section>
